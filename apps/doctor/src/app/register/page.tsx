@@ -44,6 +44,7 @@ import {
   uploadDoctorDocument,
   upsertProfile,
 } from '@mediconnect/supabase';
+import { GoogleButton } from '@/components/GoogleButton';
 
 const SPECIALTY_OPTIONS = [
   { value: 'Internal Medicine', label: 'Internal Medicine' },
@@ -332,6 +333,25 @@ export default function DoctorRegisterPage() {
             </div>
           </Alert>
         )}
+
+        <div className="mb-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-sm font-semibold text-slate-900">
+                Quick Sign-In with Google
+              </p>
+              <p className="text-xs text-slate-500">
+                Authenticate your practitioner account with Google, then complete credentialing.
+              </p>
+            </div>
+            <div className="sm:w-64 shrink-0">
+              <GoogleButton
+                disabled={!configured}
+                onError={(msg) => setError(msg)}
+              />
+            </div>
+          </div>
+        </div>
 
         <form onSubmit={handleSubmit} className="space-y-6" noValidate>
           {/* Section 1: Account & Personal Details */}

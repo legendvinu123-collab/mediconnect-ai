@@ -26,6 +26,7 @@ import {
   getDoctorByProfileId,
   signIn,
 } from '@mediconnect/supabase';
+import { GoogleButton } from '@/components/GoogleButton';
 
 export interface DoctorLoginViewProps {
   mode?: 'landing' | 'login';
@@ -317,6 +318,22 @@ export function DoctorLoginView({ mode = 'landing' }: DoctorLoginViewProps) {
                         ? 'Sign In to Doctor Portal'
                         : 'Sign In Unavailable (Unconfigured)'}
                     </Button>
+
+                    <div className="relative py-1">
+                      <div className="absolute inset-0 flex items-center">
+                        <span className="w-full border-t border-slate-200" />
+                      </div>
+                      <div className="relative flex justify-center text-xs uppercase">
+                        <span className="bg-white px-2 text-slate-400">
+                          or
+                        </span>
+                      </div>
+                    </div>
+
+                    <GoogleButton
+                      disabled={!configured}
+                      onError={(msg) => setError(msg)}
+                    />
                   </form>
                 </AuthCard>
               </div>

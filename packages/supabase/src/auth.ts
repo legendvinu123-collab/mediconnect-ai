@@ -88,6 +88,39 @@ export async function signUp(
   };
 }
 
+export interface GoogleSignInOptions {
+  redirectTo?: string;
+}
+
+export async function signInWithGoogle(
+  client: SupabaseClient | null,
+  options?: GoogleSignInOptions
+): Promise<ApiResult<{ url: string }>> {
+  if (!client) {
+    return { data: null, error: SUPABASE_NOT_CONFIGURED_ERROR };
+  }
+
+  const { data, error } = await client.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo: options?.redirectTo,
+      queryParams: {
+        access_type: 'offline',
+        prompt: 'consent',
+      },
+    },
+  });
+
+  if (error || !data?.url) {
+    return {
+      data: null,
+      error: getErrorMessage(error, 'Unable to start Google sign-in.'),
+    };
+  }
+
+  return { data: { url: data.url }, error: null };
+}
+
 export async function signOut(
   client: SupabaseClient | null
 ): Promise<ApiResult<null>> {
