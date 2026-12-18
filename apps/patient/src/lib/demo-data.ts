@@ -140,16 +140,43 @@ export const AI_PREVIEW_SAMPLES: AiPreviewSample[] = [
   },
 ];
 
-export function mapVerifiedDoctorToCard(doc: Doctor): DemoDoctorCard {
+export interface VerifiedDoctorCard {
+  id: string;
+  name: string;
+  avatarUrl?: string | null;
+  specialty: string;
+  medicalDegree?: string | null;
+  university?: string | null;
+  graduationYear?: number | null;
+  clinic: string;
+  clinicAddress?: string | null;
+  experienceYears: number;
+  consultationFee: number;
+  bio: string;
+  verificationStatus: Doctor['verification_status'];
+  isAcceptingPatients: boolean;
+}
+
+export function mapVerifiedDoctorToCard(doc: Doctor): VerifiedDoctorCard {
+  const rawName = doc.profile?.full_name?.trim() || 'Verified Specialist';
+  const displayName = rawName.toLowerCase().startsWith('dr.')
+    ? rawName
+    : `Dr. ${rawName}`;
+
   return {
     id: doc.id,
-    name: doc.profile?.full_name ? `Dr. ${doc.profile.full_name}` : 'Verified Specialist',
+    name: displayName,
+    avatarUrl: doc.profile?.avatar_url ?? null,
     specialty: doc.specialty,
+    medicalDegree: doc.medical_degree ?? null,
+    university: doc.university ?? null,
+    graduationYear: doc.graduation_year ?? null,
     clinic: doc.clinic_name || 'MediConnect Partner Clinic',
+    clinicAddress: doc.clinic_address ?? null,
     experienceYears: doc.years_experience,
-    nextAvailable: doc.is_accepting_patients ? 'Accepting Patients' : 'By Request',
     consultationFee: doc.consultation_fee ?? 100,
     bio: doc.bio || 'Verified MediConnect AI specialist.',
-    isDemo: true,
+    verificationStatus: doc.verification_status,
+    isAcceptingPatients: doc.is_accepting_patients,
   };
 }

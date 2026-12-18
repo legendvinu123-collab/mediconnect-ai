@@ -4,7 +4,7 @@ import type {
   DoctorDocument,
   DoctorDocumentType,
 } from '@mediconnect/shared-types';
-import { getErrorMessage } from '@mediconnect/shared-utils';
+import { getErrorMessage, validateDocumentFile } from '@mediconnect/shared-utils';
 import { SUPABASE_NOT_CONFIGURED_ERROR } from './client';
 
 export const DOCTOR_DOCUMENTS_BUCKET = 'doctor-documents';
@@ -27,6 +27,14 @@ export async function uploadDoctorDocument(
 ): Promise<ApiResult<DoctorDocument>> {
   if (!client) {
     return { data: null, error: SUPABASE_NOT_CONFIGURED_ERROR };
+  }
+
+  const validation = validateDocumentFile(input.file);
+  if (!validation.valid) {
+    return {
+      data: null,
+      error: validation.error ?? 'Invalid document file.',
+    };
   }
 
   const safeName = sanitizeFileName(input.file.name);

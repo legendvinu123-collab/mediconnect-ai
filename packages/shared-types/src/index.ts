@@ -8,10 +8,13 @@ export type UserRole = (typeof USER_ROLES)[number];
 export type PortalType = 'patient' | 'doctor' | 'admin';
 
 export const DOCTOR_VERIFICATION_STATUSES = [
+  'draft',
   'pending',
   'under_review',
+  'additional_info_required',
   'approved',
   'rejected',
+  'suspended',
 ] as const;
 export type DoctorVerificationStatus =
   (typeof DOCTOR_VERIFICATION_STATUSES)[number];
@@ -33,6 +36,8 @@ export const NOTIFICATION_TYPES = [
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
 export const DOCTOR_DOCUMENT_TYPES = [
+  'medical_degree',
+  'academic_document',
   'medical_license',
   'board_certification',
   'government_id',
@@ -75,11 +80,22 @@ export interface Doctor {
   specialty: string;
   license_number: string;
   years_experience: number;
+  date_of_birth?: string | null;
+  medical_degree?: string | null;
+  university?: string | null;
+  graduation_year?: number | null;
+  council_name?: string | null;
+  council_registration_details?: string | null;
   clinic_name?: string | null;
+  clinic_address?: string | null;
   bio?: string | null;
   consultation_fee?: number | null;
   verification_status: DoctorVerificationStatus;
   is_accepting_patients: boolean;
+  official_registry_verified?: boolean;
+  registry_reference?: string | null;
+  verification_notes?: string | null;
+  requested_documents_note?: string | null;
   verified_at?: string | null;
   verified_by?: string | null;
   created_at: string;
@@ -94,8 +110,22 @@ export interface DoctorApplication {
   specialty: string;
   license_number: string;
   years_experience: number;
+  date_of_birth?: string | null;
+  medical_degree?: string | null;
+  university?: string | null;
+  graduation_year?: number | null;
+  council_name?: string | null;
+  council_registration_details?: string | null;
   clinic_name: string;
+  clinic_address?: string | null;
+  consultation_fee?: number | null;
+  bio?: string | null;
   status: DoctorVerificationStatus;
+  official_registry_verified?: boolean;
+  registry_reference?: string | null;
+  verification_notes?: string | null;
+  rejection_reason?: string | null;
+  requested_documents_note?: string | null;
   reviewer_notes?: string | null;
   reviewed_by?: string | null;
   reviewed_at?: string | null;
@@ -105,6 +135,18 @@ export interface DoctorApplication {
   profile?: Profile | null;
   doctor?: Doctor | null;
   documents?: DoctorDocument[];
+}
+
+export interface DoctorApplicationHistory {
+  id: string;
+  application_id: string;
+  doctor_id: string;
+  actor_id?: string | null;
+  previous_status?: DoctorVerificationStatus | null;
+  new_status: DoctorVerificationStatus;
+  reason?: string | null;
+  notes?: string | null;
+  created_at: string;
 }
 
 export interface DoctorDocument {

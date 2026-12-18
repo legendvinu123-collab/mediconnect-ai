@@ -1,6 +1,7 @@
 import type {
   AuditLog,
   DoctorApplication,
+  DoctorApplicationHistory,
   Profile,
 } from '@mediconnect/shared-types';
 
@@ -27,6 +28,15 @@ export const DEMO_APPLICATIONS: DoctorApplication[] = [
     license_number: 'MD-NY-884210',
     years_experience: 11,
     clinic_name: 'Manhattan Heart & Vascular Institute',
+    medical_degree: 'MD, FACC',
+    university: 'Columbia University Vagelos College of Physicians',
+    graduation_year: 2015,
+    council_name: 'New York State Board for Medicine',
+    council_registration_details: 'Active License #884210 — Expires 2028',
+    clinic_address: '450 E 69th St, Suite 400, New York, NY 10021',
+    official_registry_verified: false,
+    registry_reference: null,
+    verification_notes: null,
     status: 'pending',
     reviewer_notes: null,
     reviewed_by: null,
@@ -361,3 +371,32 @@ export const DEMO_ANALYTICS_BREAKDOWN = [
   { label: 'Neurology', doctors: 13, share: '14%' },
   { label: 'Dermatology', doctors: 12, share: '13%' },
 ];
+
+export const DEMO_APPLICATION_HISTORY: Record<string, DoctorApplicationHistory[]> = {
+  'app-demo-001': [
+    {
+      id: 'hist-001',
+      application_id: 'app-demo-001',
+      doctor_id: 'doc-demo-001',
+      actor_id: 'prof-doc-001',
+      previous_status: 'draft',
+      new_status: 'pending',
+      reason: 'Initial credential packet submitted for verification',
+      notes: 'Uploaded NY medical license and ABIM board certificate.',
+      created_at: '2026-12-17T09:30:00.000Z',
+    },
+  ],
+  'app-demo-002': [
+    {
+      id: 'hist-002',
+      application_id: 'app-demo-002',
+      doctor_id: 'doc-demo-002',
+      actor_id: 'admin-demo-01',
+      previous_status: 'pending',
+      new_status: 'under_review',
+      reason: 'Primary state license verified; awaiting secondary board check.',
+      notes: null,
+      created_at: '2026-12-16T16:15:00.000Z',
+    },
+  ],
+};

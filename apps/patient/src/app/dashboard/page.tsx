@@ -56,11 +56,18 @@ import {
 import {
   AI_PREVIEW_SAMPLES,
   DEMO_APPOINTMENTS,
-  DEMO_DOCTORS,
   mapVerifiedDoctorToCard,
   type DemoAppointmentCard,
-  type DemoDoctorCard,
+  type VerifiedDoctorCard,
 } from '@/lib/demo-data';
+
+function getInitials(name: string): string {
+  const cleaned = name.replace(/^dr\.\s*/i, '').trim();
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'DR';
+  if (parts.length === 1) return (parts[0]?.slice(0, 2) ?? 'DR').toUpperCase();
+  return `${parts[0]?.[0] ?? ''}${parts[parts.length - 1]?.[0] ?? ''}`.toUpperCase();
+}
 
 export default function PatientDashboardPage() {
   const router = useRouter();
@@ -69,10 +76,9 @@ export default function PatientDashboardPage() {
   const [loading, setLoading] = React.useState(true);
   const [profile, setProfile] = React.useState<Profile | null>(null);
   const [patient, setPatient] = React.useState<Patient | null>(null);
-  const [doctors, setDoctors] = React.useState<DemoDoctorCard[]>(DEMO_DOCTORS);
+  const [doctors, setDoctors] = React.useState<VerifiedDoctorCard[]>([]);
   const [appointments, setAppointments] =
     React.useState<DemoAppointmentCard[]>(DEMO_APPOINTMENTS);
-  const [usingDemoDoctors, setUsingDemoDoctors] = React.useState(true);
   const [usingDemoAppointments, setUsingDemoAppointments] = React.useState(true);
   const [statusFeedback, setStatusFeedback] = React.useState<{
     variant: 'info' | 'success' | 'warning' | 'error';
@@ -85,7 +91,7 @@ export default function PatientDashboardPage() {
 
   // Booking modal state
   const [bookingOpen, setBookingOpen] = React.useState(false);
-  const [bookingDoctorId, setBookingDoctorId] = React.useState(DEMO_DOCTORS[0]?.id ?? '');
+  const [bookingDoctorId, setBookingDoctorId] = React.useState('');
   const [bookingDateTime, setBookingDateTime] = React.useState(() => {
     const d = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
     d.setMinutes(0, 0, 0);
@@ -118,28 +124,36 @@ export default function PatientDashboardPage() {
 
       try {
         const client = createBrowserSupabaseClient();
-        const profileRes = await getCurrentProfile(client);
+        const [profileRes, doctorsRes] = await Promise.all([
+          getCurrentProfile(client),
+          getVerifiedDoctors(client),
+        ]);
 
         if (!active) return;
+
+        if (doctorsRes.data) {
+          const approvedActive = doctorsRes.data.filter(
+            (doc: Doctor) =>
+              doc.verification_status === 'approved' && doc.is_accepting_patients
+          );
+          const mapped = approvedActive.map((doc: Doctor) =>
+            mapVerifiedDoctorToCard(doc)
+          );
+          setDoctors(mapped);
+          setBookingDoctorId(mapped[0]?.id ?? '');
+        } else {
+          setDoctors([]);
+        }
 
         if (profileRes.data) {
           setProfile(profileRes.data);
 
-          const [patientRes, doctorsRes] = await Promise.all([
-            getPatientByProfileId(client, profileRes.data.id),
-            getVerifiedDoctors(client),
-          ]);
+          const patientRes = await getPatientByProfileId(
+            client,
+            profileRes.data.id
+          );
 
           if (!active) return;
-
-          if (doctorsRes.data && doctorsRes.data.length > 0) {
-            const mapped = doctorsRes.data.map((doc: Doctor) =>
-              mapVerifiedDoctorToCard(doc)
-            );
-            setDoctors(mapped);
-            setUsingDemoDoctors(false);
-            setBookingDoctorId(mapped[0]?.id ?? '');
-          }
 
           if (patientRes.data) {
             setPatient(patientRes.data);
@@ -219,7 +233,7 @@ export default function PatientDashboardPage() {
       ? new Date(bookingDateTime).toISOString()
       : new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
 
-    if (configured && profile && patient && !usingDemoDoctors) {
+    if (configured && profile && patient) {
       setBookingSubmitting(true);
       try {
         const client = createBrowserSupabaseClient();
@@ -344,7 +358,7 @@ export default function PatientDashboardPage() {
     (a) => a.status === 'scheduled' || a.status === 'confirmed'
   ).length;
 
-  const isDemoMode = !configured || !profile || usingDemoAppointments || usingDemoDoctors;
+  const isDemoMode = !configured || !profile || usingDemoAppointments;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F0F7FF] text-slate-900">
@@ -492,11 +506,8 @@ export default function PatientDashboardPage() {
             portal="patient"
             label="Verified Doctors"
             value={doctors.length}
-            subtitle={
-              usingDemoDoctors ? 'Sample specialist directory' : 'Approved clinicians'
-            }
+            subtitle="Approved & active clinicians"
             icon={<Stethoscope className="h-5 w-5" />}
-            isDemo={usingDemoDoctors}
           />
           <StatCard
             portal="patient"
@@ -727,14 +738,12 @@ export default function PatientDashboardPage() {
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <CardTitle>Doctor Discovery</CardTitle>
-                    {usingDemoDoctors && (
-                      <Badge variant="warning" size="sm">
-                        Demonstration Data
-                      </Badge>
-                    )}
+                    <Badge variant="success" size="sm" dot>
+                      Verified Only
+                    </Badge>
                   </div>
                   <CardDescription>
-                    Search verified specialists and book your next appointment.
+                    Browse approved, active specialists verified by MediConnect AI.
                   </CardDescription>
                 </div>
 
@@ -758,7 +767,22 @@ export default function PatientDashboardPage() {
               </div>
             </CardHeader>
             <CardContent>
-              {filteredDoctors.length === 0 ? (
+              {loading ? (
+                <div className="py-10 text-center text-sm text-slate-500">
+                  Loading verified doctors...
+                </div>
+              ) : doctors.length === 0 ? (
+                <EmptyState
+                  portal="patient"
+                  icon={<Stethoscope className="h-6 w-6" />}
+                  title="No verified doctors currently available"
+                  description={
+                    configured
+                      ? 'Only admin-verified, active doctors appear here. Please check back soon as new specialists complete credential verification.'
+                      : 'Supabase is not configured in this environment. Connect Supabase to load live verified doctors.'
+                  }
+                />
+              ) : filteredDoctors.length === 0 ? (
                 <EmptyState
                   portal="patient"
                   icon={<Stethoscope className="h-6 w-6" />}
@@ -779,46 +803,82 @@ export default function PatientDashboardPage() {
                   }
                 />
               ) : (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  {filteredDoctors.map((doc) => (
-                    <div
-                      key={doc.id}
-                      className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 hover:border-blue-300 transition-colors"
-                    >
-                      <div className="space-y-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-[#2563EB]">
-                            <Stethoscope className="h-4 w-4" />
-                          </span>
-                          <Badge variant="info" size="sm">
-                            ${doc.consultationFee}
-                          </Badge>
-                        </div>
-                        <div>
-                          <h3 className="text-sm font-semibold text-slate-900">
-                            {doc.name}
-                          </h3>
-                          <p className="text-xs font-medium text-[#0284C7]">
-                            {doc.specialty} • {doc.experienceYears} yrs
-                          </p>
-                        </div>
-                        <p className="text-xs text-slate-600 line-clamp-2">{doc.bio}</p>
-                        <p className="text-[11px] text-slate-500">
-                          {doc.clinic} • {doc.nextAvailable}
-                        </p>
-                      </div>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        fullWidth
-                        portal="patient"
-                        className="mt-4"
-                        onClick={() => openBookingForDoctor(doc.id)}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {filteredDoctors.map((doc) => {
+                    const qualificationParts = [
+                      doc.medicalDegree,
+                      doc.university,
+                      doc.graduationYear ? String(doc.graduationYear) : null,
+                    ].filter(Boolean);
+
+                    return (
+                      <div
+                        key={doc.id}
+                        className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 hover:border-blue-300 transition-colors"
                       >
-                        Book Visit
-                      </Button>
-                    </div>
-                  ))}
+                        <div className="space-y-3">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-3 min-w-0">
+                              {doc.avatarUrl ? (
+                                <img
+                                  src={doc.avatarUrl}
+                                  alt={doc.name}
+                                  className="h-11 w-11 shrink-0 rounded-full object-cover border border-blue-100"
+                                />
+                              ) : (
+                                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-blue-50 text-sm font-bold text-[#2563EB] border border-blue-100">
+                                  {getInitials(doc.name)}
+                                </span>
+                              )}
+                              <div className="min-w-0">
+                                <h3 className="text-sm font-semibold text-slate-900 truncate">
+                                  {doc.name}
+                                </h3>
+                                <p className="text-xs font-medium text-[#0284C7]">
+                                  {doc.specialty} • {doc.experienceYears} yrs exp.
+                                </p>
+                              </div>
+                            </div>
+                            <Badge variant="success" size="sm" dot>
+                              Verified
+                            </Badge>
+                          </div>
+
+                          {qualificationParts.length > 0 && (
+                            <p className="text-xs text-slate-700 bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">
+                              <span className="font-semibold">Qualifications:</span>{' '}
+                              {qualificationParts.join(' • ')}
+                            </p>
+                          )}
+
+                          <p className="text-xs text-slate-600 line-clamp-2">{doc.bio}</p>
+
+                          <div className="space-y-1 text-xs text-slate-600 pt-1 border-t border-slate-100">
+                            <p className="font-medium text-slate-800">{doc.clinic}</p>
+                            {doc.clinicAddress && (
+                              <p className="text-[11px] text-slate-500">
+                                {doc.clinicAddress}
+                              </p>
+                            )}
+                            <p className="text-xs font-semibold text-[#2563EB] pt-0.5">
+                              Consultation Fee: ${doc.consultationFee}
+                            </p>
+                          </div>
+                        </div>
+
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          fullWidth
+                          portal="patient"
+                          className="mt-4"
+                          onClick={() => openBookingForDoctor(doc.id)}
+                        >
+                          Book Visit
+                        </Button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </CardContent>
@@ -855,35 +915,44 @@ export default function PatientDashboardPage() {
             </CardHeader>
             <form onSubmit={handleBookAppointment}>
               <CardContent className="space-y-4 pt-4">
-                <Select
-                  label="Select Doctor"
-                  value={bookingDoctorId}
-                  onChange={(e) => setBookingDoctorId(e.target.value)}
-                  options={doctors.map((d) => ({
-                    value: d.id,
-                    label: `${d.name} (${d.specialty})`,
-                  }))}
-                  portal="patient"
-                  required
-                />
+                {doctors.length === 0 ? (
+                  <Alert variant="warning" title="No Verified Doctors Available">
+                    Appointments can be booked once at least one verified doctor is
+                    available and accepting patients.
+                  </Alert>
+                ) : (
+                  <>
+                    <Select
+                      label="Select Doctor"
+                      value={bookingDoctorId}
+                      onChange={(e) => setBookingDoctorId(e.target.value)}
+                      options={doctors.map((d) => ({
+                        value: d.id,
+                        label: `${d.name} (${d.specialty})`,
+                      }))}
+                      portal="patient"
+                      required
+                    />
 
-                <Input
-                  label="Preferred Date & Time"
-                  type="datetime-local"
-                  value={bookingDateTime}
-                  onChange={(e) => setBookingDateTime(e.target.value)}
-                  portal="patient"
-                  required
-                />
+                    <Input
+                      label="Preferred Date & Time"
+                      type="datetime-local"
+                      value={bookingDateTime}
+                      onChange={(e) => setBookingDateTime(e.target.value)}
+                      portal="patient"
+                      required
+                    />
 
-                <Textarea
-                  label="Reason for Visit"
-                  placeholder="Briefly describe your symptoms or check-up goals..."
-                  value={bookingReason}
-                  onChange={(e) => setBookingReason(e.target.value)}
-                  portal="patient"
-                  rows={3}
-                />
+                    <Textarea
+                      label="Reason for Visit"
+                      placeholder="Briefly describe your symptoms or check-up goals..."
+                      value={bookingReason}
+                      onChange={(e) => setBookingReason(e.target.value)}
+                      portal="patient"
+                      rows={3}
+                    />
+                  </>
+                )}
 
                 <div className="flex items-center justify-end gap-2 pt-2">
                   <Button
@@ -893,14 +962,16 @@ export default function PatientDashboardPage() {
                   >
                     Cancel
                   </Button>
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    portal="patient"
-                    loading={bookingSubmitting}
-                  >
-                    Confirm Booking
-                  </Button>
+                  {doctors.length > 0 && (
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      portal="patient"
+                      loading={bookingSubmitting}
+                    >
+                      Confirm Booking
+                    </Button>
+                  )}
                 </div>
               </CardContent>
             </form>

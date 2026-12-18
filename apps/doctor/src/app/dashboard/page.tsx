@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Activity,
+  Bell,
   Building2,
   Calendar,
   CalendarClock,
@@ -40,12 +41,14 @@ import type {
   Appointment,
   AppointmentStatus,
   Doctor,
+  Notification,
   Profile,
 } from '@mediconnect/shared-types';
 import {
   formatDate,
   formatDateTime,
   formatTime,
+  getVerificationStatusMeta,
   isSupabaseConfigured,
 } from '@mediconnect/shared-utils';
 import {
@@ -53,6 +56,8 @@ import {
   getCurrentProfile,
   getDoctorByProfileId,
   listAppointmentsForDoctor,
+  listNotifications,
+  markNotificationRead,
   signOut,
   updateAppointmentStatus,
 } from '@mediconnect/supabase';
@@ -160,6 +165,7 @@ export default function DoctorDashboardPage() {
   const [doctor, setDoctor] = React.useState<Doctor>(DEMO_DOCTOR);
   const [appointments, setAppointments] =
     React.useState<DemoAppointmentRow[]>(DEMO_APPOINTMENTS);
+  const [notifications, setNotifications] = React.useState<Notification[]>([]);
   const [statusFilter, setStatusFilter] = React.useState<
     'all' | AppointmentStatus
   >('all');
@@ -212,8 +218,15 @@ export default function DoctorDashboardPage() {
         setProfile(profileRes.data);
         setDoctor(docRes.data);
 
-        const aptRes = await listAppointmentsForDoctor(client, docRes.data.id);
+        const [aptRes, notifRes] = await Promise.all([
+          listAppointmentsForDoctor(client, docRes.data.id),
+          listNotifications(client, profileRes.data.id),
+        ]);
         if (!active) return;
+
+        if (notifRes.data) {
+          setNotifications(notifRes.data);
+        }
 
         if (aptRes.error || !aptRes.data || aptRes.data.length === 0) {
           setIsDemo(true);
@@ -323,6 +336,15 @@ export default function DoctorDashboardPage() {
     setRescheduleTarget(null);
   }
 
+  async function handleMarkNotificationRead(id: string) {
+    if (!configured) return;
+    const client = createBrowserSupabaseClient();
+    await markNotificationRead(client, id);
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)),
+    );
+  }
+
   function handleToggleAcceptingPatients() {
     setDoctor((prev) => ({
       ...prev,
@@ -422,14 +444,23 @@ export default function DoctorDashboardPage() {
           {/* Verification Status Banner */}
           {doctor.verification_status !== 'approved' ? (
             <Alert
-              variant="warning"
-              title="Credential Verification In Progress"
+              variant={
+                doctor.verification_status === 'rejected' ||
+                doctor.verification_status === 'suspended'
+                  ? 'error'
+                  : 'warning'
+              }
+              title={`Verification Status: ${getVerificationStatusMeta(doctor.verification_status).label}`}
             >
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <span>
-                  Your practitioner status is currently{' '}
-                  <strong>{doctor.verification_status}</strong>. Patient
-                  bookings are enabled after admin approval.
+                  {doctor.verification_status === 'additional_info_required'
+                    ? 'An administrator requested additional verification documents. Please upload them in the Verification Tracker.'
+                    : doctor.verification_status === 'rejected'
+                      ? 'Your practitioner application was rejected. Inspect reviewer notes in the Verification Tracker.'
+                      : doctor.verification_status === 'suspended'
+                        ? 'Your practitioner account is suspended pending administrative review.'
+                        : 'Patient bookings are enabled after an authorized administrator verifies your credentials.'}
                 </span>
                 <Link href="/verification-pending">
                   <Button variant="outline" size="sm" portal="doctor">
@@ -773,6 +804,52 @@ export default function DoctorDashboardPage() {
                       </Button>
                     </Link>
                   </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Bell className="h-4 w-4 text-emerald-600" />
+                    Notifications
+                  </CardTitle>
+                  <CardDescription>
+                    Verification &amp; clinical updates
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-2.5">
+                  {notifications.length === 0 ? (
+                    <p className="text-xs text-slate-500">
+                      No new notifications for this session.
+                    </p>
+                  ) : (
+                    notifications.slice(0, 5).map((notif) => (
+                      <div
+                        key={notif.id}
+                        className={`rounded-lg border p-3 text-xs space-y-1 ${
+                          notif.is_read
+                            ? 'border-slate-100 bg-slate-50/70 text-slate-600'
+                            : 'border-emerald-200 bg-emerald-50/50 text-slate-900'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="font-semibold">{notif.title}</p>
+                          {!notif.is_read && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleMarkNotificationRead(notif.id)
+                              }
+                              className="text-[11px] font-medium text-emerald-700 hover:underline shrink-0 cursor-pointer"
+                            >
+                              Mark read
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-slate-600">{notif.message}</p>
+                      </div>
+                    ))
+                  )}
                 </CardContent>
               </Card>
             </section>

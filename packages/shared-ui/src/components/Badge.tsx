@@ -82,10 +82,13 @@ export function Badge({
 
 const STATUS_MAP: Record<string, { label: string; variant: BadgeVariant }> = {
   // Doctor verification statuses
+  draft: { label: 'Draft', variant: 'default' },
   pending: { label: 'Pending', variant: 'warning' },
   under_review: { label: 'Under Review', variant: 'info' },
+  additional_info_required: { label: 'Additional Info Required', variant: 'warning' },
   approved: { label: 'Approved', variant: 'success' },
   rejected: { label: 'Rejected', variant: 'danger' },
+  suspended: { label: 'Suspended', variant: 'danger' },
 
   // Appointment statuses
   scheduled: { label: 'Scheduled', variant: 'info' },

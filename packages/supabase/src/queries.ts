@@ -6,6 +6,7 @@ import type {
   AuditLog,
   Doctor,
   DoctorApplication,
+  DoctorApplicationHistory,
   DoctorDocument,
   DoctorVerificationStatus,
   Notification,
@@ -117,6 +118,7 @@ export async function getVerifiedDoctors(
     .from('doctors')
     .select('*, profile:profiles(*)')
     .eq('verification_status', 'approved')
+    .eq('is_accepting_patients', true)
     .order('created_at', { ascending: false });
   if (error) return { data: null, error: getErrorMessage(error) };
   return { data: (data ?? []) as Doctor[], error: null };
@@ -136,31 +138,63 @@ export async function getDoctorByProfileId(
   return { data: data ?? null, error: null };
 }
 
+export interface CreateDoctorWithApplicationInput {
+  profile_id: string;
+  specialty: string;
+  license_number: string;
+  years_experience: number;
+  clinic_name: string;
+  phone?: string | null;
+  date_of_birth?: string | null;
+  medical_degree?: string | null;
+  university?: string | null;
+  graduation_year?: number | null;
+  council_name?: string | null;
+  council_registration_details?: string | null;
+  clinic_address?: string | null;
+  consultation_fee?: number | null;
+  bio?: string | null;
+  status?: 'draft' | 'pending';
+}
+
 export async function createDoctorWithApplication(
   client: SupabaseClient | null,
-  input: {
-    profile_id: string;
-    specialty: string;
-    license_number: string;
-    years_experience: number;
-    clinic_name: string;
-    bio?: string | null;
-  }
+  input: CreateDoctorWithApplicationInput
 ): Promise<ApiResult<{ doctor: Doctor; application: DoctorApplication }>> {
   if (!client) return unconfigured();
 
+  const targetStatus: 'draft' | 'pending' = input.status ?? 'pending';
+
+  if (input.phone !== undefined) {
+    await client
+      .from('profiles')
+      .update({ phone: input.phone })
+      .eq('id', input.profile_id);
+  }
+
   const { data: doctor, error: doctorError } = await client
     .from('doctors')
-    .insert({
-      profile_id: input.profile_id,
-      specialty: input.specialty,
-      license_number: input.license_number,
-      years_experience: input.years_experience,
-      clinic_name: input.clinic_name,
-      bio: input.bio ?? null,
-      verification_status: 'pending',
-      is_accepting_patients: false,
-    })
+    .upsert(
+      {
+        profile_id: input.profile_id,
+        specialty: input.specialty,
+        license_number: input.license_number,
+        years_experience: input.years_experience,
+        date_of_birth: input.date_of_birth ?? null,
+        medical_degree: input.medical_degree ?? null,
+        university: input.university ?? null,
+        graduation_year: input.graduation_year ?? null,
+        council_name: input.council_name ?? null,
+        council_registration_details: input.council_registration_details ?? null,
+        clinic_name: input.clinic_name,
+        clinic_address: input.clinic_address ?? null,
+        consultation_fee: input.consultation_fee ?? null,
+        bio: input.bio ?? null,
+        verification_status: targetStatus,
+        is_accepting_patients: false,
+      },
+      { onConflict: 'profile_id' }
+    )
     .select('*')
     .single<Doctor>();
 
@@ -179,8 +213,17 @@ export async function createDoctorWithApplication(
       specialty: input.specialty,
       license_number: input.license_number,
       years_experience: input.years_experience,
+      date_of_birth: input.date_of_birth ?? null,
+      medical_degree: input.medical_degree ?? null,
+      university: input.university ?? null,
+      graduation_year: input.graduation_year ?? null,
+      council_name: input.council_name ?? null,
+      council_registration_details: input.council_registration_details ?? null,
       clinic_name: input.clinic_name,
-      status: 'pending',
+      clinic_address: input.clinic_address ?? null,
+      consultation_fee: input.consultation_fee ?? null,
+      bio: input.bio ?? null,
+      status: targetStatus,
     })
     .select('*')
     .single<DoctorApplication>();
@@ -192,7 +235,172 @@ export async function createDoctorWithApplication(
     };
   }
 
+  await client.from('doctor_application_history').insert({
+    application_id: application.id,
+    doctor_id: doctor.id,
+    actor_id: input.profile_id,
+    previous_status: null,
+    new_status: targetStatus,
+    reason:
+      targetStatus === 'draft'
+        ? 'Application saved as draft'
+        : 'Application submitted for verification',
+  });
+
   return { data: { doctor, application }, error: null };
+}
+
+export async function submitDraftApplication(
+  client: SupabaseClient | null,
+  input: {
+    applicationId: string;
+    doctorId: string;
+    profileId: string;
+  }
+): Promise<ApiResult<DoctorApplication>> {
+  if (!client) return unconfigured();
+
+  const { data: application, error: appError } = await client
+    .from('doctor_applications')
+    .update({
+      status: 'pending',
+      submitted_at: new Date().toISOString(),
+    })
+    .eq('id', input.applicationId)
+    .eq('profile_id', input.profileId)
+    .select('*')
+    .single<DoctorApplication>();
+
+  if (appError || !application) {
+    return {
+      data: null,
+      error: getErrorMessage(appError, 'Failed to submit draft application.'),
+    };
+  }
+
+  const { error: doctorError } = await client
+    .from('doctors')
+    .update({ verification_status: 'pending' })
+    .eq('id', input.doctorId)
+    .eq('profile_id', input.profileId);
+
+  if (doctorError) {
+    return {
+      data: null,
+      error: getErrorMessage(doctorError, 'Failed to update doctor status.'),
+    };
+  }
+
+  await client.from('doctor_application_history').insert({
+    application_id: input.applicationId,
+    doctor_id: input.doctorId,
+    actor_id: input.profileId,
+    previous_status: 'draft',
+    new_status: 'pending',
+    reason: 'Draft submitted for verification',
+  });
+
+  return { data: application, error: null };
+}
+
+export async function resubmitDoctorApplication(
+  client: SupabaseClient | null,
+  input: {
+    applicationId: string;
+    doctorId: string;
+    profileId: string;
+    notes?: string | null;
+  }
+): Promise<ApiResult<DoctorApplication>> {
+  if (!client) return unconfigured();
+
+  const { data: application, error: appError } = await client
+    .from('doctor_applications')
+    .update({
+      status: 'pending',
+      submitted_at: new Date().toISOString(),
+    })
+    .eq('id', input.applicationId)
+    .eq('profile_id', input.profileId)
+    .select('*')
+    .single<DoctorApplication>();
+
+  if (appError || !application) {
+    return {
+      data: null,
+      error: getErrorMessage(appError, 'Failed to resubmit application.'),
+    };
+  }
+
+  const { error: doctorError } = await client
+    .from('doctors')
+    .update({ verification_status: 'pending' })
+    .eq('id', input.doctorId)
+    .eq('profile_id', input.profileId);
+
+  if (doctorError) {
+    return {
+      data: null,
+      error: getErrorMessage(doctorError, 'Failed to update doctor status.'),
+    };
+  }
+
+  await client.from('doctor_application_history').insert({
+    application_id: input.applicationId,
+    doctor_id: input.doctorId,
+    actor_id: input.profileId,
+    previous_status: 'additional_info_required',
+    new_status: 'pending',
+    reason: 'Additional documents/information submitted',
+    notes: input.notes ?? null,
+  });
+
+  return { data: application, error: null };
+}
+
+export async function listDoctorApplicationHistory(
+  client: SupabaseClient | null,
+  applicationId: string
+): Promise<ApiResult<DoctorApplicationHistory[]>> {
+  if (!client) return unconfigured();
+  const { data, error } = await client
+    .from('doctor_application_history')
+    .select('*')
+    .eq('application_id', applicationId)
+    .order('created_at', { ascending: false });
+  if (error) return { data: null, error: getErrorMessage(error) };
+  return { data: (data ?? []) as DoctorApplicationHistory[], error: null };
+}
+
+export async function createVerificationNotification(
+  client: SupabaseClient | null,
+  input: {
+    userId: string;
+    title: string;
+    message: string;
+    metadata?: Record<string, unknown> | null;
+  }
+): Promise<ApiResult<Notification>> {
+  if (!client) return unconfigured();
+  const { data, error } = await client
+    .from('notifications')
+    .insert({
+      user_id: input.userId,
+      type: 'verification',
+      title: input.title,
+      message: input.message,
+      is_read: false,
+      metadata: input.metadata ?? null,
+    })
+    .select('*')
+    .single<Notification>();
+  if (error || !data) {
+    return {
+      data: null,
+      error: getErrorMessage(error, 'Failed to create notification.'),
+    };
+  }
+  return { data, error: null };
 }
 
 export async function getDoctorApplicationByProfileId(
@@ -230,24 +438,81 @@ export async function listDoctorApplications(
   return { data: (data ?? []) as DoctorApplication[], error: null };
 }
 
+export type AdminReviewActionStatus =
+  | 'under_review'
+  | 'additional_info_required'
+  | 'approved'
+  | 'rejected'
+  | 'suspended';
+
+export interface ReviewDoctorApplicationInput {
+  applicationId: string;
+  doctorId: string;
+  profileId?: string;
+  status: AdminReviewActionStatus | DoctorVerificationStatus;
+  reviewerNotes?: string | null;
+  verificationNotes?: string | null;
+  rejectionReason?: string | null;
+  requestedDocumentsNote?: string | null;
+  officialRegistryVerified?: boolean;
+  registryReference?: string | null;
+  reviewedBy: string;
+}
+
+const NOTIFICATION_COPY: Record<string, { title: string; message: string }> = {
+  under_review: {
+    title: 'Application Under Review',
+    message:
+      'An administrator is currently reviewing your medical credentials and registration details.',
+  },
+  additional_info_required: {
+    title: 'Additional Information Required',
+    message:
+      'Please review the requested documents or clarifications and resubmit your doctor application.',
+  },
+  approved: {
+    title: 'Doctor Verification Approved',
+    message:
+      'Your credentials have been verified. Your profile is now live and visible to patients.',
+  },
+  rejected: {
+    title: 'Doctor Application Rejected',
+    message:
+      'Your doctor verification application was not approved. Please review the reason provided.',
+  },
+  suspended: {
+    title: 'Doctor Account Suspended',
+    message:
+      'Your verified doctor status has been suspended by an administrator.',
+  },
+};
+
 export async function reviewDoctorApplication(
   client: SupabaseClient | null,
-  input: {
-    applicationId: string;
-    doctorId: string;
-    status: DoctorVerificationStatus;
-    reviewerNotes?: string | null;
-    reviewedBy: string;
-  }
+  input: ReviewDoctorApplicationInput
 ): Promise<ApiResult<DoctorApplication>> {
   if (!client) return unconfigured();
   const now = new Date().toISOString();
+
+  const { data: existingApp } = await client
+    .from('doctor_applications')
+    .select('status, profile_id')
+    .eq('id', input.applicationId)
+    .maybeSingle<{ status: DoctorVerificationStatus; profile_id: string }>();
+
+  const previousStatus = existingApp?.status ?? null;
+  const targetProfileId = input.profileId ?? existingApp?.profile_id ?? null;
 
   const { data: application, error: appError } = await client
     .from('doctor_applications')
     .update({
       status: input.status,
-      reviewer_notes: input.reviewerNotes ?? null,
+      reviewer_notes: input.reviewerNotes ?? input.verificationNotes ?? null,
+      verification_notes: input.verificationNotes ?? input.reviewerNotes ?? null,
+      rejection_reason: input.rejectionReason ?? null,
+      requested_documents_note: input.requestedDocumentsNote ?? null,
+      official_registry_verified: input.officialRegistryVerified ?? false,
+      registry_reference: input.registryReference ?? null,
       reviewed_by: input.reviewedBy,
       reviewed_at: now,
     })
@@ -277,6 +542,56 @@ export async function reviewDoctorApplication(
       data: null,
       error: getErrorMessage(doctorError, 'Failed to update doctor verification.'),
     };
+  }
+
+  const reason =
+    input.rejectionReason ??
+    input.requestedDocumentsNote ??
+    input.verificationNotes ??
+    input.reviewerNotes ??
+    null;
+
+  await client.from('doctor_application_history').insert({
+    application_id: input.applicationId,
+    doctor_id: input.doctorId,
+    actor_id: input.reviewedBy,
+    previous_status: previousStatus,
+    new_status: input.status,
+    reason,
+    notes: input.verificationNotes ?? input.reviewerNotes ?? null,
+  });
+
+  await createAuditLog(client, {
+    actor_id: input.reviewedBy,
+    actor_role: 'super_admin',
+    action: `doctor_application_${input.status}`,
+    entity_type: 'doctor_application',
+    entity_id: input.applicationId,
+    details: {
+      doctor_id: input.doctorId,
+      previous_status: previousStatus,
+      new_status: input.status,
+      official_registry_verified: input.officialRegistryVerified ?? false,
+      registry_reference: input.registryReference ?? null,
+      reason,
+    },
+  });
+
+  if (targetProfileId) {
+    const copy = NOTIFICATION_COPY[input.status] ?? {
+      title: 'Application Status Updated',
+      message: `Your doctor verification status is now ${input.status}.`,
+    };
+    const detailSuffix = reason ? ` Note: ${reason}` : '';
+    await createVerificationNotification(client, {
+      userId: targetProfileId,
+      title: copy.title,
+      message: `${copy.message}${detailSuffix}`,
+      metadata: {
+        application_id: input.applicationId,
+        status: input.status,
+      },
+    });
   }
 
   return { data: application, error: null };
