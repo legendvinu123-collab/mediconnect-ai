@@ -7,14 +7,16 @@ import type {
   Doctor,
   DoctorApplication,
   DoctorApplicationHistory,
+  DoctorDiscoveryFilters,
   DoctorDocument,
   DoctorVerificationStatus,
   Notification,
+  PaginatedResult,
   Patient,
   Profile,
   UserRole,
 } from '@mediconnect/shared-types';
-import { getErrorMessage } from '@mediconnect/shared-utils';
+import { calculateDistanceKm, getErrorMessage } from '@mediconnect/shared-utils';
 import { SUPABASE_NOT_CONFIGURED_ERROR } from './client';
 
 function unconfigured<T>(): ApiResult<T> {
@@ -110,18 +112,158 @@ export async function upsertPatientProfile(
 // Doctors & Applications
 // =============================================================================
 
+const PUBLIC_VERIFIED_DOCTOR_SELECT =
+  'id, profile_id, specialty, license_number, years_experience, medical_degree, university, graduation_year, council_name, council_registration_details, clinic_name, clinic_address, city, locality, latitude, longitude, google_place_id, clinic_google_rating, clinic_google_review_count, availability_summary, next_available_slot, bio, consultation_fee, verification_status, is_accepting_patients, official_registry_verified, verified_at, created_at, updated_at, profile:profiles(id, full_name, avatar_url)';
+
 export async function getVerifiedDoctors(
   client: SupabaseClient | null
 ): Promise<ApiResult<Doctor[]>> {
   if (!client) return unconfigured();
   const { data, error } = await client
     .from('doctors')
-    .select('*, profile:profiles(*)')
+    .select(PUBLIC_VERIFIED_DOCTOR_SELECT)
     .eq('verification_status', 'approved')
     .eq('is_accepting_patients', true)
     .order('created_at', { ascending: false });
   if (error) return { data: null, error: getErrorMessage(error) };
-  return { data: (data ?? []) as Doctor[], error: null };
+  return { data: (data ?? []) as unknown as Doctor[], error: null };
+}
+
+export async function searchVerifiedDoctors(
+  client: SupabaseClient | null,
+  filters: DoctorDiscoveryFilters = {}
+): Promise<ApiResult<PaginatedResult<Doctor>>> {
+  if (!client) return unconfigured();
+
+  const page = Math.max(1, filters.page ?? 1);
+  const pageSize = Math.max(1, Math.min(50, filters.pageSize ?? 12));
+
+  let query = client
+    .from('doctors')
+    .select(PUBLIC_VERIFIED_DOCTOR_SELECT)
+    .eq('verification_status', 'approved')
+    .eq('is_accepting_patients', true);
+
+  if (filters.specialty?.trim()) {
+    query = query.ilike('specialty', `%${filters.specialty.trim()}%`);
+  }
+  if (filters.city?.trim()) {
+    query = query.ilike('city', `%${filters.city.trim()}%`);
+  }
+  if (filters.locality?.trim()) {
+    query = query.ilike('locality', `%${filters.locality.trim()}%`);
+  }
+  if (typeof filters.maxFee === 'number' && !Number.isNaN(filters.maxFee)) {
+    query = query.lte('consultation_fee', filters.maxFee);
+  }
+  if (
+    typeof filters.minExperience === 'number' &&
+    !Number.isNaN(filters.minExperience)
+  ) {
+    query = query.gte('years_experience', filters.minExperience);
+  }
+  if (typeof filters.minRating === 'number' && !Number.isNaN(filters.minRating)) {
+    query = query.gte('clinic_google_rating', filters.minRating);
+  }
+  if (filters.availableOnly) {
+    query = query.not('next_available_slot', 'is', null);
+  }
+
+  const { data, error } = await query;
+  if (error) return { data: null, error: getErrorMessage(error) };
+
+  let doctors = (data ?? []) as unknown as Doctor[];
+
+  if (filters.query?.trim()) {
+    const q = filters.query.trim().toLowerCase();
+    doctors = doctors.filter((doc) => {
+      const haystacks = [
+        doc.profile?.full_name,
+        doc.specialty,
+        doc.city,
+        doc.locality,
+        doc.clinic_name,
+        doc.clinic_address,
+        doc.medical_degree,
+      ];
+      return haystacks.some((val) => val?.toLowerCase().includes(q));
+    });
+  }
+
+  const sortBy = filters.sortBy ?? 'relevance';
+  doctors.sort((a, b) => {
+    switch (sortBy) {
+      case 'experience_desc':
+        return (b.years_experience ?? 0) - (a.years_experience ?? 0);
+      case 'fee_asc':
+        return (
+          (a.consultation_fee ?? Number.MAX_SAFE_INTEGER) -
+          (b.consultation_fee ?? Number.MAX_SAFE_INTEGER)
+        );
+      case 'fee_desc':
+        return (b.consultation_fee ?? -1) - (a.consultation_fee ?? -1);
+      case 'rating_desc':
+        return (b.clinic_google_rating ?? -1) - (a.clinic_google_rating ?? -1);
+      case 'distance_asc': {
+        if (
+          typeof filters.userLatitude !== 'number' ||
+          typeof filters.userLongitude !== 'number'
+        ) {
+          return 0;
+        }
+        const distA =
+          typeof a.latitude === 'number' && typeof a.longitude === 'number'
+            ? calculateDistanceKm(
+                filters.userLatitude,
+                filters.userLongitude,
+                a.latitude,
+                a.longitude
+              )
+            : Number.MAX_SAFE_INTEGER;
+        const distB =
+          typeof b.latitude === 'number' && typeof b.longitude === 'number'
+            ? calculateDistanceKm(
+                filters.userLatitude,
+                filters.userLongitude,
+                b.latitude,
+                b.longitude
+              )
+            : Number.MAX_SAFE_INTEGER;
+        return distA - distB;
+      }
+      case 'relevance':
+      default:
+        return (
+          (b.clinic_google_rating ?? 0) - (a.clinic_google_rating ?? 0) ||
+          (b.years_experience ?? 0) - (a.years_experience ?? 0)
+        );
+    }
+  });
+
+  const total = doctors.length;
+  const start = (page - 1) * pageSize;
+  const items = doctors.slice(start, start + pageSize);
+
+  return {
+    data: { items, total, page, pageSize },
+    error: null,
+  };
+}
+
+export async function getVerifiedDoctorById(
+  client: SupabaseClient | null,
+  doctorId: string
+): Promise<ApiResult<Doctor | null>> {
+  if (!client) return unconfigured();
+  const { data, error } = await client
+    .from('doctors')
+    .select(PUBLIC_VERIFIED_DOCTOR_SELECT)
+    .eq('id', doctorId)
+    .eq('verification_status', 'approved')
+    .eq('is_accepting_patients', true)
+    .maybeSingle();
+  if (error) return { data: null, error: getErrorMessage(error) };
+  return { data: (data as unknown as Doctor) ?? null, error: null };
 }
 
 export async function getDoctorByProfileId(

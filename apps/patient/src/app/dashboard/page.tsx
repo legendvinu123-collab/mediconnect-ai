@@ -113,6 +113,29 @@ export default function PatientDashboardPage() {
   // Emergency SOS info modal state
   const [emergencyModalOpen, setEmergencyModalOpen] = React.useState(false);
 
+  // Handle ?bookDoctor=<id> deep-link from /doctors or /doctors/[id]
+  const [requestedBookDoctorId, setRequestedBookDoctorId] = React.useState<string | null>(
+    null
+  );
+
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const bookDoctor = params.get('bookDoctor');
+    if (bookDoctor) {
+      setRequestedBookDoctorId(bookDoctor);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (!requestedBookDoctorId || loading) return;
+    const match = doctors.find((d) => d.id === requestedBookDoctorId);
+    if (match) {
+      setBookingDoctorId(match.id);
+      setBookingOpen(true);
+      setRequestedBookDoctorId(null);
+    }
+  }, [requestedBookDoctorId, doctors, loading]);
+
   React.useEffect(() => {
     let active = true;
 
@@ -368,7 +391,7 @@ export default function PatientDashboardPage() {
         navLinks={[
           { label: 'Home', href: '/' },
           { label: 'Dashboard', href: '/dashboard', active: true },
-          { label: 'Doctors', href: '#doctor-discovery' },
+          { label: 'Find Doctors', href: '/doctors' },
           { label: 'Emergency Info', href: '#emergency-card' },
         ]}
         user={
@@ -741,6 +764,12 @@ export default function PatientDashboardPage() {
                     <Badge variant="success" size="sm" dot>
                       Verified Only
                     </Badge>
+                    <Link
+                      href="/doctors"
+                      className="text-xs font-semibold text-[#2563EB] hover:underline"
+                    >
+                      Open Full Directory &amp; Map &rarr;
+                    </Link>
                   </div>
                   <CardDescription>
                     Browse approved, active specialists verified by MediConnect AI.

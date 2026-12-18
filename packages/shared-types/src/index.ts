@@ -88,6 +88,15 @@ export interface Doctor {
   council_registration_details?: string | null;
   clinic_name?: string | null;
   clinic_address?: string | null;
+  city?: string | null;
+  locality?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  google_place_id?: string | null;
+  clinic_google_rating?: number | null;
+  clinic_google_review_count?: number | null;
+  availability_summary?: string | null;
+  next_available_slot?: string | null;
   bio?: string | null;
   consultation_fee?: number | null;
   verification_status: DoctorVerificationStatus;
@@ -228,4 +237,28 @@ export interface PaginatedResult<T> {
   total: number;
   page: number;
   pageSize: number;
+}
+
+export type DoctorSortOption =
+  | 'relevance'
+  | 'experience_desc'
+  | 'fee_asc'
+  | 'fee_desc'
+  | 'rating_desc'
+  | 'distance_asc';
+
+export interface DoctorDiscoveryFilters {
+  query?: string;
+  specialty?: string;
+  city?: string;
+  locality?: string;
+  maxFee?: number;
+  minExperience?: number;
+  minRating?: number;
+  availableOnly?: boolean;
+  sortBy?: DoctorSortOption;
+  userLatitude?: number;
+  userLongitude?: number;
+  page?: number;
+  pageSize?: number;
 }

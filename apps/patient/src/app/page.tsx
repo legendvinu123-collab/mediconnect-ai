@@ -55,7 +55,7 @@ export default function PatientLandingPage() {
         brandHref="/"
         navLinks={[
           { label: 'Features', href: '#features' },
-          { label: 'Doctors', href: '#doctors' },
+          { label: 'Find Doctors', href: '/doctors' },
           { label: 'Appointments', href: '#appointments' },
           { label: 'Emergency Info', href: '#emergency' },
           { label: 'Dashboard', href: '/dashboard' },
@@ -433,7 +433,7 @@ export default function PatientLandingPage() {
                   when Supabase is connected.
                 </p>
               </div>
-              <Link href="/dashboard">
+              <Link href="/doctors">
                 <Button
                   variant="outline"
                   portal="patient"
