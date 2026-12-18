@@ -151,6 +151,7 @@ export default function DoctorRegisterPage() {
         password,
         fullName,
         role: 'doctor',
+        emailRedirectTo: `${window.location.origin}/auth/callback`,
       });
 
       if (signUpRes.error || !signUpRes.data) {

@@ -14,6 +14,7 @@ export interface SignUpInput {
   fullName: string;
   role: Exclude<UserRole, 'admin' | 'super_admin'>;
   phone?: string;
+  emailRedirectTo?: string;
 }
 
 export function isSuperAdminRole(role?: string | null): boolean {
@@ -72,6 +73,7 @@ export async function signUp(
         role: input.role,
         phone: input.phone?.trim() || null,
       },
+      emailRedirectTo: input.emailRedirectTo,
     },
   });
 
@@ -123,6 +125,51 @@ export async function signInWithGoogle(
   }
 
   return { data: { url: data.url }, error: null };
+}
+
+export async function requestPasswordReset(
+  client: SupabaseClient | null,
+  email: string,
+  redirectTo?: string
+): Promise<ApiResult<null>> {
+  if (!client) {
+    return { data: null, error: SUPABASE_NOT_CONFIGURED_ERROR };
+  }
+
+  const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
+    redirectTo,
+  });
+
+  if (error) {
+    return {
+      data: null,
+      error: getErrorMessage(error, 'Unable to send password reset email.'),
+    };
+  }
+
+  return { data: null, error: null };
+}
+
+export async function updatePassword(
+  client: SupabaseClient | null,
+  newPassword: string
+): Promise<ApiResult<null>> {
+  if (!client) {
+    return { data: null, error: SUPABASE_NOT_CONFIGURED_ERROR };
+  }
+
+  const { error } = await client.auth.updateUser({
+    password: newPassword,
+  });
+
+  if (error) {
+    return {
+      data: null,
+      error: getErrorMessage(error, 'Unable to update password.'),
+    };
+  }
+
+  return { data: null, error: null };
 }
 
 export async function signOut(

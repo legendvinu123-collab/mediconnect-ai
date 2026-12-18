@@ -305,6 +305,15 @@ export function DoctorLoginView({ mode = 'landing' }: DoctorLoginViewProps) {
                       required
                     />
 
+                    <div className="flex justify-end -mt-2">
+                      <Link
+                        href="/forgot-password"
+                        className="text-xs font-medium text-emerald-600 hover:text-emerald-700 hover:underline"
+                      >
+                        Forgot password?
+                      </Link>
+                    </div>
+
                     <Button
                       type="submit"
                       variant="primary"

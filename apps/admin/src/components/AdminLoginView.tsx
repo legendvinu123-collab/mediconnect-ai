@@ -252,6 +252,15 @@ export function AdminLoginView() {
           required
         />
 
+        <div className="flex justify-end">
+          <Link
+            href="/forgot-password"
+            className="text-xs font-medium text-purple-700 hover:text-purple-900 underline-offset-4 hover:underline"
+          >
+            Forgot password?
+          </Link>
+        </div>
+
         <Button
           type="submit"
           variant="primary"

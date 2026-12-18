@@ -122,6 +122,7 @@ export default function PatientRegisterPage() {
         fullName,
         role: 'patient',
         phone: phone.trim() || undefined,
+        emailRedirectTo: `${window.location.origin}/auth/callback`,
       });
 
       if (signUpRes.error || !signUpRes.data) {
