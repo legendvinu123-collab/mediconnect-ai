@@ -55,6 +55,7 @@ import {
   upsertProfile,
 } from '@mediconnect/supabase';
 import { GoogleButton } from '@/components/GoogleButton';
+import { ClinicLocationPicker } from '@/components/ClinicLocationPicker';
 
 const SPECIALTY_OPTIONS = [
   { value: 'Internal Medicine', label: 'Internal Medicine' },
@@ -141,6 +142,10 @@ export default function DoctorRegisterPage() {
   const [councilDetails, setCouncilDetails] = React.useState('');
   const [clinicName, setClinicName] = React.useState('');
   const [clinicAddress, setClinicAddress] = React.useState('');
+  const [city, setCity] = React.useState('');
+  const [locality, setLocality] = React.useState('');
+  const [latitude, setLatitude] = React.useState<number | null>(null);
+  const [longitude, setLongitude] = React.useState<number | null>(null);
   const [consultationFee, setConsultationFee] = React.useState('150');
   const [bio, setBio] = React.useState('');
 
@@ -353,6 +358,10 @@ export default function DoctorRegisterPage() {
         council_name: councilName.trim(),
         council_registration_details: councilDetails.trim() || null,
         clinic_address: clinicAddress.trim() || null,
+        city: city.trim() || null,
+        locality: locality.trim() || null,
+        latitude,
+        longitude,
         consultation_fee: isNonEmpty(consultationFee)
           ? Number(consultationFee)
           : null,
@@ -770,10 +779,46 @@ export default function DoctorRegisterPage() {
                 <Input
                   id="clinic-address"
                   label="Clinic / Hospital Address"
-                  placeholder="450 Clinical Plaza, Suite 300, San Francisco, CA"
+                  placeholder="450 Clinical Plaza, Suite 300"
                   portal="doctor"
                   value={clinicAddress}
                   onChange={(e) => setClinicAddress(e.target.value)}
+                />
+              </div>
+              <Input
+                id="clinic-city"
+                label="City"
+                placeholder="San Francisco"
+                portal="doctor"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+              />
+              <Input
+                id="clinic-locality"
+                label="Locality / Neighborhood"
+                placeholder="Mission District"
+                portal="doctor"
+                value={locality}
+                onChange={(e) => setLocality(e.target.value)}
+              />
+              <div className="sm:col-span-2">
+                <ClinicLocationPicker
+                  clinicName={clinicName}
+                  clinicAddress={clinicAddress}
+                  city={city}
+                  locality={locality}
+                  latitude={latitude}
+                  longitude={longitude}
+                  onCoordinatesChange={(lat, lon) => {
+                    setLatitude(lat);
+                    setLongitude(lon);
+                  }}
+                  onAddressFieldsDetected={(detectedCity, detectedLocality) => {
+                    if (detectedCity && !city.trim()) setCity(detectedCity);
+                    if (detectedLocality && !locality.trim()) {
+                      setLocality(detectedLocality);
+                    }
+                  }}
                 />
               </div>
               <div className="sm:col-span-2">

@@ -1,15 +1,28 @@
 'use client';
 
 import * as React from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { ExternalLink, MapPin, Navigation, Star } from 'lucide-react';
+import { ExternalLink, MapPin, Navigation } from 'lucide-react';
 import type { Doctor } from '@mediconnect/shared-types';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from '@mediconnect/shared-ui';
 import {
-  buildGoogleMapsDirectionsUrl,
+  buildOsmDirectionsUrl,
   calculateDistanceKm,
   formatDistanceKm,
 } from '@mediconnect/shared-utils';
+
+const LeafletClinicMap = dynamic(
+  () => import('./LeafletClinicMap').then((mod) => mod.LeafletClinicMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-[360px] sm:h-[420px] items-center justify-center bg-blue-50/50 text-xs text-slate-500">
+        Loading interactive OpenStreetMap view...
+      </div>
+    ),
+  }
+);
 
 export interface DoctorMapViewProps {
   doctors: Doctor[];
@@ -18,29 +31,14 @@ export interface DoctorMapViewProps {
   onSelectDoctor?: (doctorId: string) => void;
 }
 
-function getValidMapsKey(): string | null {
-  const key = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim();
-  if (!key || key === 'your-google-maps-browser-key') return null;
-  return key;
-}
-
 export function DoctorMapView({
   doctors,
   userLocation,
   selectedDoctorId,
   onSelectDoctor,
 }: DoctorMapViewProps) {
-  const mapsKey = getValidMapsKey();
   const activeDoctor =
     doctors.find((d) => d.id === selectedDoctorId) ?? doctors[0] ?? null;
-
-  const mapQuery = activeDoctor
-    ? activeDoctor.latitude != null && activeDoctor.longitude != null
-      ? `${activeDoctor.latitude},${activeDoctor.longitude}`
-      : [activeDoctor.clinic_name, activeDoctor.clinic_address, activeDoctor.city]
-          .filter(Boolean)
-          .join(', ')
-    : '';
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -51,69 +49,47 @@ export function DoctorMapView({
               <MapPin className="h-4 w-4 text-[#2563EB]" />
               <CardTitle className="text-base">Clinic Map View</CardTitle>
             </div>
-            <Badge variant={mapsKey ? 'success' : 'info'} size="sm">
-              {mapsKey ? 'Google Maps Active' : 'Integration-Ready Map'}
+            <Badge variant="info" size="sm">
+              OpenStreetMap + Leaflet
             </Badge>
           </div>
         </CardHeader>
         <CardContent className="p-0">
-          {mapsKey && mapQuery ? (
-            <div className="aspect-[16/10] w-full bg-slate-100">
-              <iframe
-                title="Clinic Location Map"
-                width="100%"
-                height="100%"
-                style={{ border: 0 }}
-                loading="lazy"
-                referrerPolicy="no-referrer-when-downgrade"
-                src={`https://www.google.com/maps/embed/v1/place?key=${encodeURIComponent(mapsKey)}&q=${encodeURIComponent(mapQuery)}`}
-              />
-            </div>
-          ) : (
-            <div className="flex flex-col items-center justify-center gap-3 bg-gradient-to-b from-blue-50/60 to-slate-50 px-6 py-14 text-center">
-              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-100 text-[#2563EB]">
-                <MapPin className="h-6 w-6" />
+          <LeafletClinicMap
+            doctors={doctors}
+            selectedDoctorId={selectedDoctorId}
+            centerOverride={userLocation}
+            onSelectDoctor={onSelectDoctor}
+          />
+          {activeDoctor && (
+            <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-white px-4 py-2.5 text-xs">
+              <span className="text-slate-600 truncate">
+                Selected:{' '}
+                <strong className="text-slate-900">
+                  {activeDoctor.clinic_name || 'Verified Clinic'}
+                </strong>
               </span>
-              <div className="max-w-md space-y-1">
-                <p className="text-sm font-semibold text-slate-900">
-                  {activeDoctor
-                    ? `${activeDoctor.clinic_name || 'Verified Clinic'}${activeDoctor.city ? ` — ${activeDoctor.city}` : ''}`
-                    : 'Clinic Location Map'}
-                </p>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Interactive embedded map tiles activate automatically when{' '}
-                  <code>NEXT_PUBLIC_GOOGLE_MAPS_API_KEY</code> is configured. Use{' '}
-                  <strong>Get Directions</strong> on any clinic card to open turn-by-turn
-                  navigation in Google Maps.
-                </p>
-              </div>
-              {activeDoctor && (
-                <a
-                  href={buildGoogleMapsDirectionsUrl({
-                    clinicName: activeDoctor.clinic_name,
-                    address: activeDoctor.clinic_address || activeDoctor.city,
-                    latitude: activeDoctor.latitude,
-                    longitude: activeDoctor.longitude,
-                  })}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    portal="patient"
-                    leftIcon={<Navigation className="h-3.5 w-3.5" />}
-                  >
-                    Open in Google Maps
-                  </Button>
-                </a>
-              )}
+              <a
+                href={buildOsmDirectionsUrl({
+                  clinicName: activeDoctor.clinic_name,
+                  address: activeDoctor.clinic_address || activeDoctor.city,
+                  latitude: activeDoctor.latitude,
+                  longitude: activeDoctor.longitude,
+                })}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#2563EB] hover:underline"
+              >
+                <Navigation className="h-3.5 w-3.5" />
+                <span>OpenStreetMap Directions</span>
+                <ExternalLink className="h-3 w-3" />
+              </a>
             </div>
           )}
         </CardContent>
       </Card>
 
-      <div className="lg:col-span-5 space-y-3 max-h-[460px] overflow-y-auto pr-1">
+      <div className="lg:col-span-5 space-y-3 max-h-[480px] overflow-y-auto pr-1">
         {doctors.map((doc) => {
           const distanceKm =
             userLocation && doc.latitude != null && doc.longitude != null
@@ -166,17 +142,6 @@ export function DoctorMapView({
                       .join(', ')}
                   </p>
                 )}
-                {typeof doc.clinic_google_rating === 'number' && (
-                  <p className="inline-flex items-center gap-1 text-amber-700 font-medium">
-                    <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
-                    <span>{doc.clinic_google_rating.toFixed(1)}</span>
-                    {typeof doc.clinic_google_review_count === 'number' && (
-                      <span className="text-slate-500 font-normal">
-                        ({doc.clinic_google_review_count} Google clinic reviews)
-                      </span>
-                    )}
-                  </p>
-                )}
               </div>
 
               <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -186,7 +151,7 @@ export function DoctorMapView({
                   </Button>
                 </Link>
                 <a
-                  href={buildGoogleMapsDirectionsUrl({
+                  href={buildOsmDirectionsUrl({
                     clinicName: doc.clinic_name,
                     address: doc.clinic_address || doc.city,
                     latitude: doc.latitude,

@@ -30,7 +30,7 @@ import {
   PortalNavbar,
 } from '@mediconnect/shared-ui';
 import {
-  buildGoogleMapsDirectionsUrl,
+  buildOsmDirectionsUrl,
   formatDateTime,
   isSupabaseConfigured,
 } from '@mediconnect/shared-utils';
@@ -39,18 +39,6 @@ import {
   getVerifiedDoctorById,
 } from '@mediconnect/supabase';
 import { DoctorMapView } from '@/components/DoctorMapView';
-
-interface ClinicPlaceDetails {
-  placeId: string;
-  name: string | null;
-  formattedAddress: string | null;
-  latitude: number | null;
-  longitude: number | null;
-  rating: number | null;
-  userRatingsTotal: number | null;
-  googleMapsUrl: string | null;
-  attribution: string;
-}
 
 function maskLicenseNumber(license: string): string {
   const trimmed = license.trim();
@@ -74,7 +62,6 @@ export default function DoctorProfilePage() {
   const [doctor, setDoctor] = React.useState<Doctor | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
-  const [livePlace, setLivePlace] = React.useState<ClinicPlaceDetails | null>(null);
 
   React.useEffect(() => {
     let active = true;
@@ -100,31 +87,6 @@ export default function DoctorProfilePage() {
           res.data.is_accepting_patients
         ) {
           setDoctor(res.data);
-
-          // Optionally enrich clinic Google Places info if configured on server
-          if (res.data.google_place_id || res.data.clinic_name) {
-            const qs = new URLSearchParams();
-            if (res.data.google_place_id) {
-              qs.set('placeId', res.data.google_place_id);
-            } else if (res.data.clinic_name) {
-              qs.set(
-                'query',
-                [res.data.clinic_name, res.data.clinic_address, res.data.city]
-                  .filter(Boolean)
-                  .join(' ')
-              );
-            }
-            fetch(`/api/places/clinic?${qs.toString()}`)
-              .then((r) => r.json())
-              .then((json: { configured?: boolean; place?: ClinicPlaceDetails | null }) => {
-                if (active && json.configured && json.place) {
-                  setLivePlace(json.place);
-                }
-              })
-              .catch(() => {
-                // Non-blocking enrichment
-              });
-          }
         } else {
           setDoctor(null);
         }
@@ -145,9 +107,8 @@ export default function DoctorProfilePage() {
       : `Dr. ${doctor.profile.full_name}`
     : 'Verified Specialist';
 
-  const clinicRating = livePlace?.rating ?? doctor?.clinic_google_rating ?? null;
-  const clinicReviewCount =
-    livePlace?.userRatingsTotal ?? doctor?.clinic_google_review_count ?? null;
+  const clinicRating = doctor?.clinic_google_rating ?? null;
+  const clinicReviewCount = doctor?.clinic_google_review_count ?? null;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F0F7FF] text-slate-900">
@@ -271,14 +232,11 @@ export default function DoctorProfilePage() {
                         </Button>
                       </Link>
                       <a
-                        href={buildGoogleMapsDirectionsUrl({
-                          clinicName: livePlace?.name ?? doctor.clinic_name,
-                          address:
-                            livePlace?.formattedAddress ??
-                            doctor.clinic_address ??
-                            doctor.city,
-                          latitude: livePlace?.latitude ?? doctor.latitude,
-                          longitude: livePlace?.longitude ?? doctor.longitude,
+                        href={buildOsmDirectionsUrl({
+                          clinicName: doctor.clinic_name,
+                          address: doctor.clinic_address ?? doctor.city,
+                          latitude: doctor.latitude,
+                          longitude: doctor.longitude,
                         })}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -375,16 +333,14 @@ export default function DoctorProfilePage() {
                   </CardHeader>
                   <CardContent className="space-y-3 text-sm">
                     <p className="font-semibold text-slate-900">
-                      {livePlace?.name ?? doctor.clinic_name ?? 'Verified Partner Clinic'}
+                      {doctor.clinic_name ?? 'Verified Partner Clinic'}
                     </p>
                     <p className="text-xs text-slate-600 flex items-start gap-1.5">
                       <MapPin className="h-3.5 w-3.5 shrink-0 mt-0.5 text-[#0284C7]" />
                       <span>
-                        {livePlace?.formattedAddress ??
-                          ([doctor.clinic_address, doctor.locality, doctor.city]
-                            .filter(Boolean)
-                            .join(', ') ||
-                            'Clinic address provided upon booking')}
+                        {[doctor.clinic_address, doctor.locality, doctor.city]
+                          .filter(Boolean)
+                          .join(', ') || 'Clinic address provided upon booking'}
                       </span>
                     </p>
 
@@ -395,32 +351,28 @@ export default function DoctorProfilePage() {
                           <span>{clinicRating.toFixed(1)}</span>
                           {typeof clinicReviewCount === 'number' && (
                             <span className="text-xs font-normal text-amber-800">
-                              ({clinicReviewCount} Google reviews)
+                              ({clinicReviewCount} clinic reviews)
                             </span>
                           )}
                         </div>
                         <p className="text-[11px] text-amber-800">
-                          {livePlace?.attribution ??
-                            'Clinic Google rating (clinic location only)'}
+                          Clinic rating (clinic location only)
                         </p>
                       </div>
                     )}
 
                     <a
-                      href={
-                        livePlace?.googleMapsUrl ??
-                        buildGoogleMapsDirectionsUrl({
-                          clinicName: doctor.clinic_name,
-                          address: doctor.clinic_address || doctor.city,
-                          latitude: doctor.latitude,
-                          longitude: doctor.longitude,
-                        })
-                      }
+                      href={buildOsmDirectionsUrl({
+                        clinicName: doctor.clinic_name,
+                        address: doctor.clinic_address || doctor.city,
+                        latitude: doctor.latitude,
+                        longitude: doctor.longitude,
+                      })}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2563EB] hover:underline"
                     >
-                      <span>Open Clinic in Google Maps</span>
+                      <span>Open Clinic in OpenStreetMap</span>
                       <ExternalLink className="h-3.5 w-3.5" />
                     </a>
                   </CardContent>

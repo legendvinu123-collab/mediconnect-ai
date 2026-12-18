@@ -294,6 +294,10 @@ export interface CreateDoctorWithApplicationInput {
   council_name?: string | null;
   council_registration_details?: string | null;
   clinic_address?: string | null;
+  city?: string | null;
+  locality?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   consultation_fee?: number | null;
   bio?: string | null;
   status?: 'draft' | 'pending';
@@ -330,6 +334,10 @@ export async function createDoctorWithApplication(
         council_registration_details: input.council_registration_details ?? null,
         clinic_name: input.clinic_name,
         clinic_address: input.clinic_address ?? null,
+        city: input.city ?? null,
+        locality: input.locality ?? null,
+        latitude: input.latitude ?? null,
+        longitude: input.longitude ?? null,
         consultation_fee: input.consultation_fee ?? null,
         bio: input.bio ?? null,
         verification_status: targetStatus,

@@ -45,21 +45,17 @@ export interface DirectionsUrlInput {
 }
 
 /**
- * Builds a Google Maps Directions URL using coordinates when available,
- * falling back to clinic name / address query.
+ * Builds an OpenStreetMap Directions URL using coordinates when available,
+ * falling back to an OpenStreetMap search query for clinic name / address.
  */
-export function buildGoogleMapsDirectionsUrl(
-  input: DirectionsUrlInput
-): string {
-  const baseUrl = 'https://www.google.com/maps/dir/?api=1';
-
+export function buildOsmDirectionsUrl(input: DirectionsUrlInput): string {
   if (
     typeof input.latitude === 'number' &&
     typeof input.longitude === 'number' &&
     !Number.isNaN(input.latitude) &&
     !Number.isNaN(input.longitude)
   ) {
-    return `${baseUrl}&destination=${encodeURIComponent(`${input.latitude},${input.longitude}`)}`;
+    return `https://www.openstreetmap.org/directions?to=${encodeURIComponent(`${input.latitude},${input.longitude}`)}`;
   }
 
   const parts = [input.clinicName, input.address]
@@ -67,8 +63,8 @@ export function buildGoogleMapsDirectionsUrl(
     .filter((p): p is string => Boolean(p));
 
   if (parts.length > 0) {
-    return `${baseUrl}&destination=${encodeURIComponent(parts.join(', '))}`;
+    return `https://www.openstreetmap.org/search?query=${encodeURIComponent(parts.join(', '))}`;
   }
 
-  return 'https://www.google.com/maps';
+  return 'https://www.openstreetmap.org';
 }

@@ -1,18 +1,20 @@
 # MediConnect AI — Phase 4 Status (Doctor Discovery System)
 
-> **Status**: Backend Foundation Complete (`@infra` #72); Patient Portal UI (`@patient-app`) in progress.
+> **Status**: Shared & Backend Foundation Complete (`@infra` #72, #82); OpenStreetMap + Leaflet + Geoapify portal updates in progress.
 
 ## Phase 4 Scope & Architecture
 
-Phase 4 introduces the **Doctor Discovery System** in the Patient Portal (`apps/patient`), enabling patients to search, filter, sort, view on a map, and inspect verified doctors in real time while strictly enforcing verification boundaries.
+Phase 4 introduces the **Doctor Discovery System** in the Patient Portal (`apps/patient`) and clinic coordinate capture in the Doctor Portal (`apps/doctor`), powered by **OpenStreetMap + Leaflet** for interactive mapping and **Geoapify** for server-side geocoding, while strictly enforcing verification boundaries.
 
 ---
 
-## Completed Backend Foundation (`@infra` — Board #72)
+## Completed Backend Foundation (`@infra` — Board #72 & #82)
 
 ### 1. Environment Configuration (`.env.example`)
-- Added `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=your-google-maps-browser-key` (browser key for interactive clinic map markers).
-- Added `GOOGLE_PLACES_API_KEY=your-google-places-server-key` (server-only key for clinic lookup; never exposed to browser bundles).
+- Added server-only `GEOAPIFY_API_KEY=your-geoapify-server-api-key` (never exposed to browser bundles).
+- Added `NEXT_PUBLIC_MAP_TILE_URL=https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png`.
+- Added `NEXT_PUBLIC_MAP_ATTRIBUTION=© OpenStreetMap contributors`.
+- Removed Google Maps/Places environment variables (`NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`, `GOOGLE_PLACES_API_KEY`).
 
 ### 2. Database Migration (`packages/supabase/migrations/0008_phase4_doctor_discovery.sql`)
 - Extended `public.doctors` with location, availability, and clinic metadata columns:
@@ -31,28 +33,29 @@ Phase 4 introduces the **Doctor Discovery System** in the Patient Portal (`apps/
 - Exported `DoctorSortOption` (`'relevance' | 'experience_desc' | 'fee_asc' | 'fee_desc' | 'rating_desc' | 'distance_asc'`) and `DoctorDiscoveryFilters`.
 
 ### 4. Shared Geo Utilities (`@mediconnect/shared-utils`)
-- Added `packages/shared-utils/src/geo.ts` (re-exported from `index.ts`):
+- `packages/shared-utils/src/geo.ts` (re-exported from `index.ts`):
   - `calculateDistanceKm(lat1, lon1, lat2, lon2)`
   - `formatDistanceKm(km)`
-  - `buildGoogleMapsDirectionsUrl({ address?, clinicName?, latitude?, longitude? })`
+  - `buildOsmDirectionsUrl({ latitude?, longitude?, address?, clinicName? })` (OpenStreetMap directions/search links; Google Maps URL helper removed)
   - `DirectionsUrlInput`
 
-### 5. Verified Doctor Queries (`@mediconnect/supabase`)
-- Updated `getVerifiedDoctors` and added:
-  - `searchVerifiedDoctors(client, filters?)`: Returns `ApiResult<PaginatedResult<Doctor>>` with search, filtering, sorting, and pagination.
-  - `getVerifiedDoctorById(client, doctorId)`: Returns `ApiResult<Doctor | null>`.
+### 5. Verified Doctor Queries & Doctor Onboarding (`@mediconnect/supabase`)
+- `searchVerifiedDoctors(client, filters?)`: Returns `ApiResult<PaginatedResult<Doctor>>` with search, filtering, sorting, and pagination.
+- `getVerifiedDoctorById(client, doctorId)`: Returns `ApiResult<Doctor | null>`.
+- `createDoctorWithApplication`: Accepts optional `city`, `locality`, `latitude`, and `longitude` so doctors can save clinic coordinates to `public.doctors`.
 - **Strict Security & Data Integrity**:
-  - Both queries strictly filter `verification_status = 'approved'` and `is_accepting_patients = true`.
+  - Discovery queries strictly filter `verification_status = 'approved'` and `is_accepting_patients = true`.
   - Never select or expose private `doctor_documents` or `doctor_applications.verification_notes`.
 - Verified `@mediconnect/shared-types`, `@mediconnect/shared-utils`, and `@mediconnect/supabase` pass `build` and `typecheck`.
 
 ---
 
-## Patient Portal Implementation (`apps/patient` — In Progress)
+## Map & Geocoding Architecture (OpenStreetMap + Leaflet + Geoapify)
 
-Targeted deliverables in `apps/patient` (tracked via `@patient-app` #70):
-- `apps/patient/src/app/api/places/clinic/route.ts`: Server-side clinic lookup via `GOOGLE_PLACES_API_KEY`; returns `{ configured: false, place: null }` when unconfigured and never invents ratings/reviews.
-- `apps/patient/src/components/DoctorMapView.tsx`: Interactive Google Maps clinic markers when `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` is configured, or clean location/distance cards with `buildGoogleMapsDirectionsUrl` links when unconfigured.
-- `apps/patient/src/app/doctors/page.tsx`: Searchable, filterable, paginated Doctor Directory with List/Map toggle, "Use My Location" distance sorting, and Supabase Realtime subscription on `public.doctors`.
-- `apps/patient/src/app/doctors/[id]/page.tsx`: Verified Doctor Profile page with clinic info, Google-attributed clinic rating (only when available), appointment slot preview, **Book Appointment** CTA (`?bookDoctor=` integration with `/dashboard`), and directions link.
-- Navigation links to `/doctors` in `apps/patient/src/app/page.tsx` and `apps/patient/src/app/dashboard/page.tsx`.
+- **Interactive Mapping (Leaflet + OpenStreetMap)**:
+  - `apps/patient` (`DoctorMapView` / `LeafletClinicMap`) and `apps/doctor` (`ClinicLocationPicker`) dynamically load Leaflet client-side (`ssr: false`) using modular tile config (`NEXT_PUBLIC_MAP_TILE_URL` and `NEXT_PUBLIC_MAP_ATTRIBUTION`), with zoom/pan controls, tile-error fallback UI, and mandatory OpenStreetMap/provider attribution.
+- **Server-Side Geocoding (Geoapify)**:
+  - `GET /api/geocode?q=...` in `apps/patient` and `apps/doctor` uses server-only `process.env.GEOAPIFY_API_KEY`.
+  - Returns `{ configured: false, results: [] }` with HTTP 200 when unconfigured, and never invents coordinates.
+- **Directions**:
+  - All clinic direction links use `buildOsmDirectionsUrl` pointing to `openstreetmap.org`.

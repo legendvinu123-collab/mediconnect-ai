@@ -33,7 +33,7 @@ import {
   Select,
 } from '@mediconnect/shared-ui';
 import {
-  buildGoogleMapsDirectionsUrl,
+  buildOsmDirectionsUrl,
   calculateDistanceKm,
   formatDateTime,
   formatDistanceKm,
@@ -90,6 +90,11 @@ export default function DoctorsDirectoryPage() {
   } | null>(null);
   const [locating, setLocating] = React.useState(false);
   const [locationNotice, setLocationNotice] = React.useState<string | null>(null);
+  const [locationSearch, setLocationSearch] = React.useState('');
+  const [geocoding, setGeocoding] = React.useState(false);
+  const [geocodeResults, setGeocodeResults] = React.useState<
+    Array<{ id: string; label: string; latitude: number; longitude: number }>
+  >([]);
   const [mobileFiltersOpen, setMobileFiltersOpen] = React.useState(false);
 
   const fetchDoctors = React.useCallback(async () => {
@@ -201,6 +206,62 @@ export default function DoctorsDirectoryPage() {
       },
       { enableHighAccuracy: false, timeout: 8000 }
     );
+  }
+
+  async function handleGeocodeSearch(e: React.FormEvent) {
+    e.preventDefault();
+    const q = locationSearch.trim();
+    if (!q) return;
+
+    setGeocoding(true);
+    setLocationNotice(null);
+    setGeocodeResults([]);
+    try {
+      const res = await fetch(`/api/geocode?q=${encodeURIComponent(q)}`);
+      const json = (await res.json()) as {
+        configured?: boolean;
+        results?: Array<{
+          id: string;
+          label: string;
+          latitude: number;
+          longitude: number;
+        }>;
+        error?: string;
+      };
+
+      if (!json.configured) {
+        setLocationNotice(
+          'Geoapify geocoding is not configured on the server. Use "Use My Location" or filter by City/Locality.'
+        );
+        return;
+      }
+
+      if (json.error) {
+        setLocationNotice(json.error);
+        return;
+      }
+
+      const items = json.results ?? [];
+      if (items.length === 0) {
+        setLocationNotice(`No locations found for "${q}". Try a city or postal code.`);
+        return;
+      }
+
+      setGeocodeResults(items);
+      if (items[0]) {
+        setUserLocation({
+          latitude: items[0].latitude,
+          longitude: items[0].longitude,
+        });
+        setSortBy('distance_asc');
+        setPage(1);
+        setLocationNotice(`Map centered near ${items[0].label}.`);
+      }
+    } catch {
+      setLocationNotice('Location search is temporarily unavailable.');
+    } finally {
+      setGeocoding(false);
+    }
   }
 
   function resetFilters() {
@@ -372,6 +433,48 @@ export default function DoctorsDirectoryPage() {
               Use My Location
             </Button>
           </div>
+
+          <form onSubmit={handleGeocodeSearch} className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              placeholder="Search address or city to center map (Geoapify)..."
+              value={locationSearch}
+              onChange={(e) => setLocationSearch(e.target.value)}
+              leftIcon={<MapPin className="h-4 w-4" />}
+              portal="patient"
+              containerClassName="flex-1"
+            />
+            <Button
+              type="submit"
+              variant="secondary"
+              portal="patient"
+              loading={geocoding}
+            >
+              Set Map Location
+            </Button>
+          </form>
+
+          {geocodeResults.length > 1 && (
+            <div className="flex flex-wrap gap-1.5">
+              {geocodeResults.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setUserLocation({
+                      latitude: item.latitude,
+                      longitude: item.longitude,
+                    });
+                    setSortBy('distance_asc');
+                    setPage(1);
+                    setLocationNotice(`Map centered near ${item.label}.`);
+                  }}
+                  className="rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1 text-xs font-medium text-blue-800 hover:bg-blue-100"
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           {locationNotice && (
             <Alert variant="info" onDismiss={() => setLocationNotice(null)}>
@@ -706,7 +809,7 @@ export default function DoctorsDirectoryPage() {
                           </Link>
                         </div>
                         <a
-                          href={buildGoogleMapsDirectionsUrl({
+                          href={buildOsmDirectionsUrl({
                             clinicName: doc.clinic_name,
                             address: doc.clinic_address || doc.city,
                             latitude: doc.latitude,
