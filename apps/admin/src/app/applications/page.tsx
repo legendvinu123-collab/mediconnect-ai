@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Building2,
   CheckCircle2,
@@ -44,12 +45,12 @@ import {
   isSupabaseConfigured,
 } from '@mediconnect/shared-utils';
 import {
-  createAuditLog,
   createBrowserSupabaseClient,
   getCurrentProfile,
   getDoctorDocumentSignedUrl,
+  isSuperAdminRole,
   listDoctorApplications,
-  reviewDoctorApplication,
+  signOut,
 } from '@mediconnect/supabase';
 import { AdminShell } from '@/components/AdminShell';
 import { DEMO_APPLICATIONS } from '@/lib/demo-data';
@@ -64,6 +65,7 @@ function formatFileSize(bytes?: number | null): string {
 }
 
 export default function DoctorApplicationsPage() {
+  const router = useRouter();
   const configured = isSupabaseConfigured();
 
   const [applications, setApplications] =
@@ -100,14 +102,38 @@ export default function DoctorApplicationsPage() {
 
     try {
       const client = createBrowserSupabaseClient();
+      if (!client) {
+        setIsDemoMode(true);
+        setAuthRequired(false);
+        setApplications(DEMO_APPLICATIONS);
+        setLoading(false);
+        return;
+      }
+
       const profileRes = await getCurrentProfile(client);
 
-      if (profileRes.error || !profileRes.data || profileRes.data.role !== 'admin') {
+      if (profileRes.error || !profileRes.data) {
         setAuthRequired(true);
         setIsDemoMode(true);
         setAdminProfile(null);
         setApplications(DEMO_APPLICATIONS);
         setLoading(false);
+        return;
+      }
+
+      if (!isSuperAdminRole(profileRes.data.role)) {
+        await signOut(client);
+        router.replace('/access-denied');
+        return;
+      }
+
+      const sessionVerify = await fetch('/api/admin/session', {
+        method: 'GET',
+        cache: 'no-store',
+      });
+      if (!sessionVerify.ok) {
+        await signOut(client);
+        router.replace('/access-denied');
         return;
       }
 
@@ -180,38 +206,37 @@ export default function DoctorApplicationsPage() {
         return;
       }
 
-      const client = createBrowserSupabaseClient();
-      const res = await reviewDoctorApplication(client, {
-        applicationId: targetApp.id,
-        doctorId: targetApp.doctor_id,
-        status: nextStatus,
-        reviewerNotes: reviewerNotes.trim() || null,
-        reviewedBy: adminProfile.id,
+      const response = await fetch('/api/admin/applications/review', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          applicationId: targetApp.id,
+          doctorId: targetApp.doctor_id,
+          status: nextStatus,
+          reviewerNotes: reviewerNotes.trim() || null,
+        }),
       });
 
-      if (res.error || !res.data) {
+      const payload = (await response.json()) as {
+        application?: DoctorApplication;
+        error?: string;
+      };
+
+      if (!response.ok || !payload.application) {
+        if (response.status === 401 || response.status === 403) {
+          router.replace('/access-denied');
+          return;
+        }
         setFeedback({
           variant: 'error',
-          message: res.error ?? 'Failed to update application status.',
+          message: payload.error ?? 'Failed to update application status.',
         });
         return;
       }
 
-      await createAuditLog(client, {
-        actor_id: adminProfile.id,
-        actor_role: 'admin',
-        action: `doctor_application.${nextStatus}`,
-        entity_type: 'doctor_applications',
-        entity_id: targetApp.id,
-        details: {
-          doctor_id: targetApp.doctor_id,
-          license_number: targetApp.license_number,
-        },
-      });
-
       const merged: DoctorApplication = {
         ...targetApp,
-        ...res.data,
+        ...payload.application,
         profile: targetApp.profile,
         documents: targetApp.documents,
       };

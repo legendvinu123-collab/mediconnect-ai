@@ -96,10 +96,10 @@ export function AdminShell({
         portal="admin"
         brandHref="/dashboard"
         items={navItems}
-        user={
+          user={
           adminUser ?? {
-            name: isDemoMode ? 'Demo Administrator' : 'Admin Session',
-            subtitle: isDemoMode ? 'Read-Only Preview Mode' : 'Role: admin',
+            name: isDemoMode ? 'Demo Super Admin' : 'Super Admin Session',
+            subtitle: isDemoMode ? 'Read-Only Preview Mode' : 'Role: super_admin',
           }
         }
         onSignOut={handleSignOut}
@@ -107,7 +107,7 @@ export function AdminShell({
           <div className="rounded-lg bg-purple-950/70 border border-purple-800/50 px-3 py-2.5 text-xs text-purple-200 flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-purple-400 shrink-0" />
             <span className="truncate">
-              {isDemoMode ? 'Demo Preview (No Live Auth)' : 'Admin RBAC Enforced'}
+              {isDemoMode ? 'Demo Preview (No Live Auth)' : 'Super Admin RBAC Enforced'}
             </span>
           </div>
         }

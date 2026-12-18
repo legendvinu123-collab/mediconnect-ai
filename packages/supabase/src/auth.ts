@@ -12,8 +12,12 @@ export interface SignUpInput {
   email: string;
   password: string;
   fullName: string;
-  role: Exclude<UserRole, 'admin'>;
+  role: Exclude<UserRole, 'admin' | 'super_admin'>;
   phone?: string;
+}
+
+export function isSuperAdminRole(role?: string | null): boolean {
+  return role === 'super_admin';
 }
 
 export async function signIn(

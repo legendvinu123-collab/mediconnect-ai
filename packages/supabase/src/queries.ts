@@ -44,7 +44,7 @@ export async function upsertProfile(
     id: string;
     email: string;
     full_name: string;
-    role: Exclude<UserRole, 'admin'>;
+    role: Exclude<UserRole, 'admin' | 'super_admin'>;
     phone?: string | null;
   }
 ): Promise<ApiResult<Profile>> {

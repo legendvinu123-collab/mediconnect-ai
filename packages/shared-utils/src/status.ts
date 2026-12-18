@@ -63,6 +63,7 @@ const USER_ROLE_LABELS: Record<UserRole, string> = {
   patient: 'Patient',
   doctor: 'Doctor',
   admin: 'Administrator',
+  super_admin: 'Super Admin',
 };
 
 const DOCUMENT_TYPE_LABELS: Record<DoctorDocumentType, string> = {

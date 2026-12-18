@@ -2,10 +2,10 @@
 // MediConnect AI — Shared Domain Types & Enums
 // =============================================================================
 
-export const USER_ROLES = ['patient', 'doctor', 'admin'] as const;
+export const USER_ROLES = ['patient', 'doctor', 'admin', 'super_admin'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
-export type PortalType = UserRole;
+export type PortalType = 'patient' | 'doctor' | 'admin';
 
 export const DOCTOR_VERIFICATION_STATUSES = [
   'pending',

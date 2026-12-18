@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Activity,
   ArrowRight,
@@ -41,8 +42,10 @@ import {
 import {
   createBrowserSupabaseClient,
   getCurrentProfile,
+  isSuperAdminRole,
   listAuditLogs,
   listDoctorApplications,
+  signOut,
 } from '@mediconnect/supabase';
 import { AdminShell } from '@/components/AdminShell';
 import {
@@ -65,6 +68,7 @@ interface MonitoringSnapshot {
 }
 
 export default function AdminDashboardPage() {
+  const router = useRouter();
   const configured = isSupabaseConfigured();
   const publicConfig = getPublicSupabaseConfig();
 
@@ -114,11 +118,27 @@ export default function AdminDashboardPage() {
 
       const profileRes = await getCurrentProfile(client);
 
-      if (profileRes.error || !profileRes.data || profileRes.data.role !== 'admin') {
+      if (profileRes.error || !profileRes.data) {
         setAuthRequired(true);
         setIsDemoMode(true);
         setAdminProfile(null);
         setLoading(false);
+        return;
+      }
+
+      if (!isSuperAdminRole(profileRes.data.role)) {
+        await signOut(client);
+        router.replace('/access-denied');
+        return;
+      }
+
+      const sessionVerify = await fetch('/api/admin/session', {
+        method: 'GET',
+        cache: 'no-store',
+      });
+      if (!sessionVerify.ok) {
+        await signOut(client);
+        router.replace('/access-denied');
         return;
       }
 

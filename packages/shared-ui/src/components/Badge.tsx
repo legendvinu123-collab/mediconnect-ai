@@ -97,6 +97,7 @@ const STATUS_MAP: Record<string, { label: string; variant: BadgeVariant }> = {
   patient: { label: 'Patient', variant: 'info' },
   doctor: { label: 'Doctor', variant: 'success' },
   admin: { label: 'Admin', variant: 'purple' },
+  super_admin: { label: 'Super Admin', variant: 'purple' },
 
   // Generic system/record statuses
   active: { label: 'Active', variant: 'success' },
