@@ -6,6 +6,40 @@ const PLACEHOLDER_KEYS = new Set([
   'your-geoapify-api-key',
 ]);
 
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_REQUESTS = 30;
+const MAX_QUERY_LENGTH = 200;
+
+const rateLimitStore = new Map<string, { count: number; resetAt: number }>();
+
+function getClientIp(request: Request): string {
+  const forwarded = request.headers.get('x-forwarded-for');
+  if (forwarded) {
+    return forwarded.split(',')[0]?.trim() || 'unknown';
+  }
+  return request.headers.get('x-real-ip')?.trim() || 'unknown';
+}
+
+function checkRateLimit(ip: string): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const existing = rateLimitStore.get(ip);
+
+  if (!existing || now >= existing.resetAt) {
+    rateLimitStore.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+    return { allowed: true, retryAfterSec: 0 };
+  }
+
+  if (existing.count >= RATE_LIMIT_MAX_REQUESTS) {
+    return {
+      allowed: false,
+      retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)),
+    };
+  }
+
+  existing.count += 1;
+  return { allowed: true, retryAfterSec: 0 };
+}
+
 function isValidGeoapifyKey(key: string | undefined): key is string {
   if (!key) return false;
   const trimmed = key.trim();
@@ -23,8 +57,35 @@ export interface GeocodeResultItem {
 }
 
 export async function GET(request: Request) {
+  const ip = getClientIp(request);
+  const limit = checkRateLimit(ip);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      {
+        configured: true,
+        results: [] as GeocodeResultItem[],
+        error: 'Rate limit exceeded. Please try again shortly.',
+      },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(limit.retryAfterSec) },
+      },
+    );
+  }
+
   const { searchParams } = new URL(request.url);
   const query = searchParams.get('q')?.trim() ?? '';
+
+  if (query.length > MAX_QUERY_LENGTH) {
+    return NextResponse.json(
+      {
+        configured: true,
+        results: [] as GeocodeResultItem[],
+        error: `Query exceeds maximum length of ${MAX_QUERY_LENGTH} characters.`,
+      },
+      { status: 400 },
+    );
+  }
 
   const apiKey = process.env.GEOAPIFY_API_KEY;
   if (!isValidGeoapifyKey(apiKey)) {

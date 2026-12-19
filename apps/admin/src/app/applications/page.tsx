@@ -76,9 +76,9 @@ export default function DoctorApplicationsPage() {
   const configured = isSupabaseConfigured();
 
   const [applications, setApplications] =
-    React.useState<DoctorApplication[]>(DEMO_APPLICATIONS);
+    React.useState<DoctorApplication[]>([]);
   const [adminProfile, setAdminProfile] = React.useState<Profile | null>(null);
-  const [isDemoMode, setIsDemoMode] = React.useState(!configured);
+  const [isDemoMode, setIsDemoMode] = React.useState(false);
   const [authRequired, setAuthRequired] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
 
@@ -113,9 +113,9 @@ export default function DoctorApplicationsPage() {
   const loadApplications = React.useCallback(async () => {
     setLoading(true);
     if (!configured) {
-      setIsDemoMode(true);
-      setAuthRequired(false);
-      setApplications(DEMO_APPLICATIONS);
+      setIsDemoMode(false);
+      setAuthRequired(true);
+      setApplications([]);
       setLoading(false);
       return;
     }
@@ -123,9 +123,9 @@ export default function DoctorApplicationsPage() {
     try {
       const client = createBrowserSupabaseClient();
       if (!client) {
-        setIsDemoMode(true);
-        setAuthRequired(false);
-        setApplications(DEMO_APPLICATIONS);
+        setIsDemoMode(false);
+        setAuthRequired(true);
+        setApplications([]);
         setLoading(false);
         return;
       }
@@ -134,9 +134,9 @@ export default function DoctorApplicationsPage() {
 
       if (profileRes.error || !profileRes.data) {
         setAuthRequired(true);
-        setIsDemoMode(true);
+        setIsDemoMode(false);
         setAdminProfile(null);
-        setApplications(DEMO_APPLICATIONS);
+        setApplications([]);
         setLoading(false);
         return;
       }

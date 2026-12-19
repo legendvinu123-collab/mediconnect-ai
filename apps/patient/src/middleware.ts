@@ -1,7 +1,21 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { isSupabaseConfigured } from '@mediconnect/shared-utils';
 import { createServerSupabaseClient } from '@mediconnect/supabase';
 
 export async function middleware(request: NextRequest) {
+  const isDashboardRoute = request.nextUrl.pathname.startsWith('/dashboard');
+
+  if (!isDashboardRoute) {
+    return NextResponse.next();
+  }
+
+  // Fail closed when Supabase is not configured
+  if (!isSupabaseConfigured()) {
+    return NextResponse.redirect(
+      new URL('/login?error=auth_unavailable', request.url),
+    );
+  }
+
   const response = NextResponse.next({ request });
 
   const supabase = createServerSupabaseClient({
@@ -13,31 +27,31 @@ export async function middleware(request: NextRequest) {
   });
 
   if (!supabase) {
-    return response;
+    return NextResponse.redirect(
+      new URL('/login?error=auth_unavailable', request.url),
+    );
   }
 
   const {
     data: { user },
+    error: userError,
   } = await supabase.auth.getUser();
 
-  const isDashboardRoute = request.nextUrl.pathname.startsWith('/dashboard');
+  if (userError || !user) {
+    return NextResponse.redirect(new URL('/login', request.url));
+  }
 
-  if (isDashboardRoute) {
-    if (!user) {
-      const loginUrl = new URL('/login', request.url);
-      return NextResponse.redirect(loginUrl);
-    }
+  const { data: profile, error: profileError } = await supabase
+    .from('profiles')
+    .select('role')
+    .eq('id', user.id)
+    .maybeSingle<{ role: string }>();
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .maybeSingle<{ role: string }>();
-
-    if (profile && profile.role !== 'patient') {
-      const loginUrl = new URL('/login?error=unauthorized_role', request.url);
-      return NextResponse.redirect(loginUrl);
-    }
+  // Fail closed on missing profile, query error, or wrong role
+  if (profileError || !profile || profile.role !== 'patient') {
+    return NextResponse.redirect(
+      new URL('/login?error=unauthorized_role', request.url),
+    );
   }
 
   return response;

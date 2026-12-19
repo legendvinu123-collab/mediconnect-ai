@@ -113,20 +113,45 @@ export async function upsertPatientProfile(
 // =============================================================================
 
 const PUBLIC_VERIFIED_DOCTOR_SELECT =
-  'id, profile_id, specialty, license_number, years_experience, medical_degree, university, graduation_year, council_name, council_registration_details, clinic_name, clinic_address, city, locality, latitude, longitude, google_place_id, clinic_google_rating, clinic_google_review_count, availability_summary, next_available_slot, bio, consultation_fee, verification_status, is_accepting_patients, official_registry_verified, verified_at, created_at, updated_at, profile:profiles(id, full_name, avatar_url)';
+  'id, profile_id, full_name, avatar_url, specialty, years_experience, medical_degree, university, graduation_year, council_name, clinic_name, clinic_address, city, locality, latitude, longitude, availability_summary, next_available_slot, bio, consultation_fee, verification_status, is_accepting_patients, verified_at, created_at, updated_at';
+
+function mapPublicDoctorRow(row: Record<string, unknown>): Doctor {
+  const fullName =
+    typeof row.full_name === 'string' && row.full_name.trim()
+      ? row.full_name
+      : 'Verified Doctor';
+  const avatarUrl =
+    typeof row.avatar_url === 'string' ? row.avatar_url : null;
+  return {
+    ...(row as unknown as Doctor),
+    license_number: '',
+    profile: {
+      id: String(row.profile_id ?? ''),
+      email: '',
+      full_name: fullName,
+      role: 'doctor',
+      avatar_url: avatarUrl,
+      created_at: String(row.created_at ?? ''),
+      updated_at: String(row.updated_at ?? ''),
+    },
+  };
+}
 
 export async function getVerifiedDoctors(
   client: SupabaseClient | null
 ): Promise<ApiResult<Doctor[]>> {
   if (!client) return unconfigured();
   const { data, error } = await client
-    .from('doctors')
+    .from('public_verified_doctors')
     .select(PUBLIC_VERIFIED_DOCTOR_SELECT)
-    .eq('verification_status', 'approved')
-    .eq('is_accepting_patients', true)
     .order('created_at', { ascending: false });
   if (error) return { data: null, error: getErrorMessage(error) };
-  return { data: (data ?? []) as unknown as Doctor[], error: null };
+  return {
+    data: (data ?? []).map((row) =>
+      mapPublicDoctorRow(row as unknown as Record<string, unknown>)
+    ),
+    error: null,
+  };
 }
 
 export async function searchVerifiedDoctors(
@@ -139,19 +164,17 @@ export async function searchVerifiedDoctors(
   const pageSize = Math.max(1, Math.min(50, filters.pageSize ?? 12));
 
   let query = client
-    .from('doctors')
-    .select(PUBLIC_VERIFIED_DOCTOR_SELECT)
-    .eq('verification_status', 'approved')
-    .eq('is_accepting_patients', true);
+    .from('public_verified_doctors')
+    .select(PUBLIC_VERIFIED_DOCTOR_SELECT);
 
   if (filters.specialty?.trim()) {
-    query = query.ilike('specialty', `%${filters.specialty.trim()}%`);
+    query = query.ilike('specialty', `%${filters.specialty.trim().slice(0, 100)}%`);
   }
   if (filters.city?.trim()) {
-    query = query.ilike('city', `%${filters.city.trim()}%`);
+    query = query.ilike('city', `%${filters.city.trim().slice(0, 100)}%`);
   }
   if (filters.locality?.trim()) {
-    query = query.ilike('locality', `%${filters.locality.trim()}%`);
+    query = query.ilike('locality', `%${filters.locality.trim().slice(0, 100)}%`);
   }
   if (typeof filters.maxFee === 'number' && !Number.isNaN(filters.maxFee)) {
     query = query.lte('consultation_fee', filters.maxFee);
@@ -162,9 +185,6 @@ export async function searchVerifiedDoctors(
   ) {
     query = query.gte('years_experience', filters.minExperience);
   }
-  if (typeof filters.minRating === 'number' && !Number.isNaN(filters.minRating)) {
-    query = query.gte('clinic_google_rating', filters.minRating);
-  }
   if (filters.availableOnly) {
     query = query.not('next_available_slot', 'is', null);
   }
@@ -172,10 +192,12 @@ export async function searchVerifiedDoctors(
   const { data, error } = await query;
   if (error) return { data: null, error: getErrorMessage(error) };
 
-  let doctors = (data ?? []) as unknown as Doctor[];
+  let doctors = (data ?? []).map((row) =>
+    mapPublicDoctorRow(row as unknown as Record<string, unknown>)
+  );
 
   if (filters.query?.trim()) {
-    const q = filters.query.trim().toLowerCase();
+    const q = filters.query.trim().toLowerCase().slice(0, 120);
     doctors = doctors.filter((doc) => {
       const haystacks = [
         doc.profile?.full_name,
@@ -203,7 +225,7 @@ export async function searchVerifiedDoctors(
       case 'fee_desc':
         return (b.consultation_fee ?? -1) - (a.consultation_fee ?? -1);
       case 'rating_desc':
-        return (b.clinic_google_rating ?? -1) - (a.clinic_google_rating ?? -1);
+        return (b.years_experience ?? 0) - (a.years_experience ?? 0);
       case 'distance_asc': {
         if (
           typeof filters.userLatitude !== 'number' ||
@@ -233,10 +255,7 @@ export async function searchVerifiedDoctors(
       }
       case 'relevance':
       default:
-        return (
-          (b.clinic_google_rating ?? 0) - (a.clinic_google_rating ?? 0) ||
-          (b.years_experience ?? 0) - (a.years_experience ?? 0)
-        );
+        return (b.years_experience ?? 0) - (a.years_experience ?? 0);
     }
   });
 
@@ -256,14 +275,16 @@ export async function getVerifiedDoctorById(
 ): Promise<ApiResult<Doctor | null>> {
   if (!client) return unconfigured();
   const { data, error } = await client
-    .from('doctors')
+    .from('public_verified_doctors')
     .select(PUBLIC_VERIFIED_DOCTOR_SELECT)
     .eq('id', doctorId)
-    .eq('verification_status', 'approved')
-    .eq('is_accepting_patients', true)
     .maybeSingle();
   if (error) return { data: null, error: getErrorMessage(error) };
-  return { data: (data as unknown as Doctor) ?? null, error: null };
+  if (!data) return { data: null, error: null };
+  return {
+    data: mapPublicDoctorRow(data as unknown as Record<string, unknown>),
+    error: null,
+  };
 }
 
 export async function getDoctorByProfileId(

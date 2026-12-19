@@ -77,9 +77,14 @@ export default function AdminDashboardPage() {
   const [authRequired, setAuthRequired] = React.useState(false);
   const [isDemoMode, setIsDemoMode] = React.useState(!configured);
 
-  const [metrics, setMetrics] = React.useState<AdminMetrics>(DEMO_ADMIN_METRICS);
-  const [auditLogs, setAuditLogs] = React.useState<AuditLog[]>(DEMO_AUDIT_LOGS);
-  const [users, setUsers] = React.useState<Profile[]>(DEMO_USERS);
+  const [metrics, setMetrics] = React.useState<AdminMetrics>({
+    totalPatients: 0,
+    verifiedDoctors: 0,
+    pendingApplications: 0,
+    activeAppointments: 0,
+  });
+  const [auditLogs, setAuditLogs] = React.useState<AuditLog[]>([]);
+  const [users, setUsers] = React.useState<Profile[]>([]);
   const [roleFilter, setRoleFilter] = React.useState<'all' | UserRole>('all');
   const [loadError, setLoadError] = React.useState<string | null>(null);
 
@@ -98,11 +103,8 @@ export default function AdminDashboardPage() {
     setLoadError(null);
 
     if (!configured) {
-      setIsDemoMode(true);
-      setAuthRequired(false);
-      setMetrics(DEMO_ADMIN_METRICS);
-      setAuditLogs(DEMO_AUDIT_LOGS);
-      setUsers(DEMO_USERS);
+      setIsDemoMode(false);
+      setAuthRequired(true);
       setLoading(false);
       return;
     }
@@ -110,8 +112,8 @@ export default function AdminDashboardPage() {
     try {
       const client = createBrowserSupabaseClient();
       if (!client) {
-        setIsDemoMode(true);
-        setAuthRequired(false);
+        setIsDemoMode(false);
+        setAuthRequired(true);
         setLoading(false);
         return;
       }
@@ -120,7 +122,7 @@ export default function AdminDashboardPage() {
 
       if (profileRes.error || !profileRes.data) {
         setAuthRequired(true);
-        setIsDemoMode(true);
+        setIsDemoMode(false);
         setAdminProfile(null);
         setLoading(false);
         return;

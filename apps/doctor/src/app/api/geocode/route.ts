@@ -1,36 +1,103 @@
 import { NextResponse } from 'next/server';
 
+const PLACEHOLDER_KEYS = new Set([
+  '',
+  'your-geoapify-server-api-key',
+  'your-geoapify-api-key',
+]);
+
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_REQUESTS = 30;
+const MAX_QUERY_LENGTH = 200;
+
+const rateLimitStore = new Map<string, { count: number; resetAt: number }>();
+
+function getClientIp(request: Request): string {
+  const forwarded = request.headers.get('x-forwarded-for');
+  if (forwarded) {
+    return forwarded.split(',')[0]?.trim() || 'unknown';
+  }
+  return request.headers.get('x-real-ip')?.trim() || 'unknown';
+}
+
+function checkRateLimit(ip: string): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const existing = rateLimitStore.get(ip);
+
+  if (!existing || now >= existing.resetAt) {
+    rateLimitStore.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+    return { allowed: true, retryAfterSec: 0 };
+  }
+
+  if (existing.count >= RATE_LIMIT_MAX_REQUESTS) {
+    return {
+      allowed: false,
+      retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)),
+    };
+  }
+
+  existing.count += 1;
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+function isValidGeoapifyKey(key: string | undefined): key is string {
+  if (!key) return false;
+  const trimmed = key.trim();
+  return trimmed.length > 0 && !PLACEHOLDER_KEYS.has(trimmed);
+}
+
 export interface GeocodeResultItem {
+  id: string;
+  label: string;
   formatted: string;
   city: string | null;
   locality: string | null;
+  state: string | null;
+  country: string | null;
   latitude: number;
   longitude: number;
 }
 
-function isGeoapifyConfigured(apiKey: string | undefined): apiKey is string {
-  if (!apiKey) return false;
-  const trimmed = apiKey.trim();
-  if (!trimmed) return false;
-  if (trimmed.startsWith('your-') || trimmed.includes('placeholder')) {
-    return false;
-  }
-  return true;
-}
-
 export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const q = searchParams.get('q')?.trim() ?? '';
-  const apiKey = process.env.GEOAPIFY_API_KEY;
+  const ip = getClientIp(request);
+  const limit = checkRateLimit(ip);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      {
+        configured: true,
+        results: [] as GeocodeResultItem[],
+        error: 'Rate limit exceeded. Please try again shortly.',
+      },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(limit.retryAfterSec) },
+      },
+    );
+  }
 
-  if (!isGeoapifyConfigured(apiKey)) {
+  const { searchParams } = new URL(request.url);
+  const query = searchParams.get('q')?.trim() ?? '';
+
+  if (query.length > MAX_QUERY_LENGTH) {
+    return NextResponse.json(
+      {
+        configured: true,
+        results: [] as GeocodeResultItem[],
+        error: `Query exceeds maximum length of ${MAX_QUERY_LENGTH} characters.`,
+      },
+      { status: 400 },
+    );
+  }
+
+  const apiKey = process.env.GEOAPIFY_API_KEY;
+  if (!isValidGeoapifyKey(apiKey)) {
     return NextResponse.json({
       configured: false,
       results: [] as GeocodeResultItem[],
     });
   }
 
-  if (!q) {
+  if (!query) {
     return NextResponse.json({
       configured: true,
       results: [] as GeocodeResultItem[],
@@ -38,56 +105,69 @@ export async function GET(request: Request) {
   }
 
   try {
-    const endpoint = `https://api.geoapify.com/v1/geocode/search?text=${encodeURIComponent(
-      q,
-    )}&limit=5&apiKey=${encodeURIComponent(apiKey)}`;
+    const url = new URL('https://api.geoapify.com/v1/geocode/search');
+    url.searchParams.set('text', query);
+    url.searchParams.set('limit', '5');
+    url.searchParams.set('apiKey', apiKey);
 
-    const res = await fetch(endpoint, {
-      headers: { Accept: 'application/json' },
-      cache: 'no-store',
+    const res = await fetch(url.toString(), {
+      next: { revalidate: 3600 },
     });
 
     if (!res.ok) {
       return NextResponse.json({
         configured: true,
         results: [] as GeocodeResultItem[],
-        error: `Geoapify request failed (${res.status}).`,
+        error: `Geocoding service returned status ${res.status}.`,
       });
     }
 
-    const payload = (await res.json()) as {
+    const data = (await res.json()) as {
       features?: Array<{
         properties?: {
+          place_id?: string;
           formatted?: string;
           city?: string;
-          town?: string;
-          village?: string;
           suburb?: string;
           district?: string;
+          state?: string;
+          country?: string;
           lat?: number;
           lon?: number;
+        };
+        geometry?: {
+          coordinates?: [number, number];
         };
       }>;
     };
 
-    const results: GeocodeResultItem[] = (payload.features ?? [])
-      .map((f) => {
-        const p = f.properties;
-        if (
-          !p ||
-          typeof p.lat !== 'number' ||
-          typeof p.lon !== 'number' ||
-          !Number.isFinite(p.lat) ||
-          !Number.isFinite(p.lon)
-        ) {
+    const results: GeocodeResultItem[] = (data.features ?? [])
+      .map((feature, index) => {
+        const props = feature.properties ?? {};
+        const lat =
+          typeof props.lat === 'number'
+            ? props.lat
+            : feature.geometry?.coordinates?.[1];
+        const lon =
+          typeof props.lon === 'number'
+            ? props.lon
+            : feature.geometry?.coordinates?.[0];
+
+        if (typeof lat !== 'number' || typeof lon !== 'number') {
           return null;
         }
+
+        const formatted = props.formatted ?? query;
         return {
-          formatted: p.formatted ?? `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`,
-          city: p.city ?? p.town ?? p.village ?? null,
-          locality: p.suburb ?? p.district ?? null,
-          latitude: p.lat,
-          longitude: p.lon,
+          id: props.place_id ?? `geo-${index}`,
+          label: formatted,
+          formatted,
+          city: props.city ?? null,
+          locality: props.suburb ?? props.district ?? null,
+          state: props.state ?? null,
+          country: props.country ?? null,
+          latitude: lat,
+          longitude: lon,
         };
       })
       .filter((item): item is GeocodeResultItem => item !== null);
@@ -100,7 +180,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       configured: true,
       results: [] as GeocodeResultItem[],
-      error: 'Unable to reach Geoapify geocoding service.',
+      error: 'Unable to reach geocoding service.',
     });
   }
 }

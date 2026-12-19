@@ -164,7 +164,7 @@ export default function DoctorDashboardPage() {
   );
   const [doctor, setDoctor] = React.useState<Doctor>(DEMO_DOCTOR);
   const [appointments, setAppointments] =
-    React.useState<DemoAppointmentRow[]>(DEMO_APPOINTMENTS);
+    React.useState<DemoAppointmentRow[]>([]);
   const [notifications, setNotifications] = React.useState<Notification[]>([]);
   const [statusFilter, setStatusFilter] = React.useState<
     'all' | AppointmentStatus
@@ -185,7 +185,8 @@ export default function DoctorDashboardPage() {
 
     async function loadDashboard() {
       if (!configured) {
-        setIsDemo(true);
+        setIsDemo(false);
+        setAppointments([]);
         setLoading(false);
         return;
       }
@@ -197,10 +198,9 @@ export default function DoctorDashboardPage() {
         if (!active) return;
 
         if (profileRes.error || !profileRes.data) {
-          setIsDemo(true);
-          setDoctor(DEMO_DOCTOR);
-          setProfile(DEMO_DOCTOR.profile ?? null);
-          setAppointments(DEMO_APPOINTMENTS);
+          setIsDemo(false);
+          setProfile(null);
+          setAppointments([]);
           return;
         }
 
@@ -208,10 +208,9 @@ export default function DoctorDashboardPage() {
         if (!active) return;
 
         if (docRes.error || !docRes.data) {
-          setIsDemo(true);
+          setIsDemo(false);
           setProfile(profileRes.data);
-          setDoctor({ ...DEMO_DOCTOR, profile: profileRes.data });
-          setAppointments(DEMO_APPOINTMENTS);
+          setAppointments([]);
           return;
         }
 
@@ -228,11 +227,10 @@ export default function DoctorDashboardPage() {
           setNotifications(notifRes.data);
         }
 
-        if (aptRes.error || !aptRes.data || aptRes.data.length === 0) {
-          setIsDemo(true);
-          setAppointments(DEMO_APPOINTMENTS);
+        setIsDemo(false);
+        if (aptRes.error || !aptRes.data) {
+          setAppointments([]);
         } else {
-          setIsDemo(false);
           setAppointments(aptRes.data.map(mapSupabaseAppointment));
         }
       } finally {

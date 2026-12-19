@@ -16,8 +16,11 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // Fail closed when Supabase is not configured
   if (!isSupabaseConfigured()) {
-    return NextResponse.next();
+    return NextResponse.redirect(
+      new URL('/login?error=auth_unavailable', request.url),
+    );
   }
 
   const response = NextResponse.next({ request });
@@ -33,7 +36,9 @@ export async function middleware(request: NextRequest) {
   });
 
   if (!supabase) {
-    return NextResponse.next();
+    return NextResponse.redirect(
+      new URL('/login?error=auth_unavailable', request.url),
+    );
   }
 
   const {
@@ -45,13 +50,14 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL('/login', request.url));
   }
 
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from('profiles')
     .select('role')
     .eq('id', user.id)
     .maybeSingle<{ role: string }>();
 
-  if (!profile || profile.role !== 'doctor') {
+  // Fail closed on missing profile, query error, or wrong role
+  if (profileError || !profile || profile.role !== 'doctor') {
     return NextResponse.redirect(
       new URL('/login?error=unauthorized_role', request.url),
     );

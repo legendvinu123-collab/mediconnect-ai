@@ -25,16 +25,17 @@ export async function middleware(request: NextRequest) {
 
   const isApiRoute = pathname.startsWith('/api/admin');
 
-  // When Supabase is not configured, block /api/admin/* with 401 JSON
-  // and allow UI pages to render their clearly labeled Demonstration Data mode.
+  // Fail closed when Supabase is not configured (never allow unauthenticated admin access)
   if (!isSupabaseConfigured()) {
     if (isApiRoute) {
       return NextResponse.json(
-        { error: 'Supabase is not configured.' },
-        { status: 401 },
+        { error: 'Authentication service is unavailable.' },
+        { status: 503 },
       );
     }
-    return NextResponse.next();
+    return NextResponse.redirect(
+      new URL('/login?error=auth_unavailable', request.url),
+    );
   }
 
   const response = NextResponse.next({ request });
@@ -52,11 +53,13 @@ export async function middleware(request: NextRequest) {
   if (!supabase) {
     if (isApiRoute) {
       return NextResponse.json(
-        { error: 'Supabase is not configured.' },
-        { status: 401 },
+        { error: 'Authentication service is unavailable.' },
+        { status: 503 },
       );
     }
-    return NextResponse.next();
+    return NextResponse.redirect(
+      new URL('/login?error=auth_unavailable', request.url),
+    );
   }
 
   const {
@@ -74,14 +77,18 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL('/login', request.url));
   }
 
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from('profiles')
     .select('role, email')
     .eq('id', user.id)
     .maybeSingle<{ role: string; email: string }>();
 
   const effectiveEmail = user.email ?? profile?.email ?? null;
-  if (!profile || !isAuthorizedSuperAdmin(effectiveEmail, profile.role)) {
+  if (
+    profileError ||
+    !profile ||
+    !isAuthorizedSuperAdmin(effectiveEmail, profile.role)
+  ) {
     if (isApiRoute) {
       return NextResponse.json(
         { error: 'Forbidden. Authorized Super Admin access required.' },

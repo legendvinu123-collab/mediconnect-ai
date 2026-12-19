@@ -78,8 +78,8 @@ export default function PatientDashboardPage() {
   const [patient, setPatient] = React.useState<Patient | null>(null);
   const [doctors, setDoctors] = React.useState<VerifiedDoctorCard[]>([]);
   const [appointments, setAppointments] =
-    React.useState<DemoAppointmentCard[]>(DEMO_APPOINTMENTS);
-  const [usingDemoAppointments, setUsingDemoAppointments] = React.useState(true);
+    React.useState<DemoAppointmentCard[]>([]);
+  const [usingDemoAppointments, setUsingDemoAppointments] = React.useState(false);
   const [statusFeedback, setStatusFeedback] = React.useState<{
     variant: 'info' | 'success' | 'warning' | 'error';
     message: string;
