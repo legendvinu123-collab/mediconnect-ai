@@ -453,22 +453,11 @@ export default function AdminDashboardPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3.5">
-            {DEMO_ANALYTICS_BREAKDOWN.map((item) => (
-              <div key={item.label} className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs font-medium">
-                  <span className="text-slate-700">{item.label}</span>
-                  <span className="text-slate-500">
-                    {item.doctors} doctors ({item.share})
-                  </span>
-                </div>
-                <div className="h-2 w-full rounded-full bg-purple-100 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-purple-700 to-violet-500"
-                    style={{ width: item.share }}
-                  />
-                </div>
-              </div>
-            ))}
+            <p className="text-sm text-slate-500 py-4 text-center">
+              {metrics.verifiedDoctors > 0
+                ? `${metrics.verifiedDoctors} verified doctor(s) currently active on the platform.`
+                : 'No verified physicians registered yet. Live specialty breakdown will appear here once doctors are approved.'}
+            </p>
           </CardContent>
         </Card>
       </div>

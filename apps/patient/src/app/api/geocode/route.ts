@@ -20,24 +20,68 @@ function getClientIp(request: Request): string {
   return request.headers.get('x-real-ip')?.trim() || 'unknown';
 }
 
-function checkRateLimit(ip: string): { allowed: boolean; retryAfterSec: number } {
+async function checkRateLimit(
+  ip: string,
+): Promise<{ allowed: boolean; retryAfterSec: number; mode: 'redis' | 'memory' }> {
+  const redisUrl = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+
+  if (
+    redisUrl &&
+    redisToken &&
+    !redisUrl.includes('your-upstash-redis-instance') &&
+    !redisToken.includes('your-upstash-redis-rest-token')
+  ) {
+    try {
+      const windowBucket = Math.floor(Date.now() / RATE_LIMIT_WINDOW_MS);
+      const key = `ratelimit:geocode:patient:${ip}:${windowBucket}`;
+      const res = await fetch(`${redisUrl.replace(/\/$/, '')}/pipeline`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${redisToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify([
+          ['INCR', key],
+          ['EXPIRE', key, Math.ceil(RATE_LIMIT_WINDOW_MS / 1000)],
+        ]),
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const data = (await res.json()) as Array<{ result?: number }>;
+        const count = Number(data?.[0]?.result ?? 0);
+        if (count > RATE_LIMIT_MAX_REQUESTS) {
+          return {
+            allowed: false,
+            retryAfterSec: Math.ceil(RATE_LIMIT_WINDOW_MS / 1000),
+            mode: 'redis',
+          };
+        }
+        return { allowed: true, retryAfterSec: 0, mode: 'redis' };
+      }
+    } catch {
+      // Fall back to per-instance memory limiter if Redis is unreachable
+    }
+  }
+
   const now = Date.now();
   const existing = rateLimitStore.get(ip);
 
   if (!existing || now >= existing.resetAt) {
     rateLimitStore.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
-    return { allowed: true, retryAfterSec: 0 };
+    return { allowed: true, retryAfterSec: 0, mode: 'memory' };
   }
 
   if (existing.count >= RATE_LIMIT_MAX_REQUESTS) {
     return {
       allowed: false,
       retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)),
+      mode: 'memory',
     };
   }
 
   existing.count += 1;
-  return { allowed: true, retryAfterSec: 0 };
+  return { allowed: true, retryAfterSec: 0, mode: 'memory' };
 }
 
 function isValidGeoapifyKey(key: string | undefined): key is string {
@@ -58,7 +102,7 @@ export interface GeocodeResultItem {
 
 export async function GET(request: Request) {
   const ip = getClientIp(request);
-  const limit = checkRateLimit(ip);
+  const limit = await checkRateLimit(ip);
   if (!limit.allowed) {
     return NextResponse.json(
       {
